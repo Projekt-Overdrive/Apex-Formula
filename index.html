@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Apex Formula Simulation</title>
     <meta name="description" content="Realistic 3D Formula 1 racing simulation with authentic circuits, aerodynamic physics, tyre thermals, and wheel-to-wheel AI racing." />
     <meta property="og:title" content="Apex Formula Simulation" />
@@ -24,15 +24,19 @@
       .font-disp { font-family: "Chakra Petch", sans-serif; }
       .font-mono { font-family: "JetBrains Mono", monospace; }
 
-      .sim-root { position: relative; width: 100vw; height: 100vh; overflow: hidden; background: #080A0E; }
-      .canvas-host { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
+      .sim-root {
+        position: relative; width: 100vw; height: 100vh; height: 100dvh; overflow: hidden;
+        background: #080A0E; touch-action: none; --m-auto-scale: 1;
+      }
+      .canvas-host { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
       .canvas-host.dragging { cursor: grabbing; }
       .canvas-host.racing { cursor: default; }
 
       /* Broadcast HUD */
       .hud-layer {
         position: absolute; inset: 0; z-index: 10; pointer-events: none;
-        display: flex; flex-direction: column; justify-content: space-between; padding: 10px 12px;
+        display: flex; flex-direction: column; justify-content: space-between;
+        padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
       }
       .hud-layer.hud-minimal .timing-tower,
       .hud-layer.hud-minimal .minimap-box,
@@ -170,7 +174,16 @@
         position: absolute; width: 6px; height: 6px; border-radius: 50%; background: #38BDF8;
         transform: translate(-50%, -50%); left: 50%; top: 50%;
       }
-      .right-col { display: flex; flex-direction: column; gap: 4px; min-width: 138px; }
+      .right-col { display: flex; flex-direction: column; gap: 4px; min-width: 164px; }
+      .health-grid { display: grid; grid-template-columns: repeat(2, minmax(74px, 1fr)); gap: 3px 8px; }
+      .health-part { display: flex; flex-direction: column; gap: 2px; }
+      .health-part-head { display: flex; justify-content: space-between; align-items: center; font-size: 8.5px; color: #9CA3AF; font-weight: 700; letter-spacing: 0.03em; }
+      .health-part-head span:last-child { color: #E4E4E7; font-variant-numeric: tabular-nums; }
+      .match-badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+      .match-badge.lobby { background: rgba(56, 189, 248, 0.16); color: #7DD3FC; border: 1px solid rgba(56, 189, 248, 0.4); }
+      .match-badge.running { background: rgba(34, 197, 94, 0.16); color: #86EFAC; border: 1px solid rgba(34, 197, 94, 0.4); }
+      .match-badge.finished { background: rgba(161, 161, 170, 0.16); color: #D4D4D8; border: 1px solid rgba(161, 161, 170, 0.32); }
+      .match-badge.cancelled { background: rgba(239, 68, 68, 0.16); color: #FCA5A5; border: 1px solid rgba(239, 68, 68, 0.35); }
       .ers-row { display: flex; align-items: center; gap: 6px; }
       .ers-bar-bg { height: 5px; background: #1F242D; border-radius: 2px; overflow: hidden; }
       .drs-pill {
@@ -253,7 +266,7 @@
       .hub-spec-item { display: inline-flex; align-items: center; gap: 6px; }
       .hub-spec-label { color: #71717A; font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; }
       .hub-actions {
-        pointer-events: auto; display: grid; grid-template-columns: repeat(2, minmax(215px, 265px)); gap: 12px;
+        pointer-events: auto; display: grid; grid-template-columns: repeat(3, minmax(185px, 240px)); gap: 12px;
       }
       .hub-card-btn {
         border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(11, 13, 18, 0.92);
@@ -434,6 +447,115 @@
         background: rgba(234,179,8,0.2); border: 1px solid rgba(234,179,8,0.55); color: #FDE047;
       }
 
+      /* Mobile Touch Controls & Layout Editor */
+      .mobile-controls-layer {
+        position: absolute; inset: 0; z-index: 19; pointer-events: none;
+        touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+      }
+      .mobile-controls-layer.is-race { z-index: 21; }
+      .mobile-controls-layer.is-editor {
+        z-index: 40; pointer-events: auto; background: rgba(6, 8, 12, 0.42);
+      }
+      .mobile-editor-grid {
+        position: absolute; inset: 0; pointer-events: none; opacity: 0.45;
+        background-image:
+          linear-gradient(to right, rgba(255,255,255,0.09) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(255,255,255,0.09) 1px, transparent 1px);
+        background-size: 5% 5%;
+      }
+      .m-btn {
+        position: absolute; pointer-events: auto; transform: translate(-50%, -50%);
+        width: calc(var(--m-base, 64px) * var(--m-btn-scale, 1) * var(--m-auto-scale, 1));
+        height: calc(var(--m-base, 64px) * var(--m-btn-scale, 1) * var(--m-auto-scale, 1));
+        border-radius: 50%;
+        border: 2px solid rgba(255, 255, 255, 0.28);
+        background: rgba(11, 14, 20, 0.72);
+        color: #F4F4F5;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+        padding: 0; cursor: pointer; touch-action: none;
+        user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+        transition: transform 0.06s ease, background 0.08s ease, border-color 0.08s ease;
+      }
+      .m-btn-main {
+        font-family: "Chakra Petch", sans-serif; font-weight: 700;
+        font-size: calc(14px * var(--m-btn-scale, 1) * var(--m-auto-scale, 1));
+        line-height: 1; letter-spacing: 0.04em; pointer-events: none;
+      }
+      .m-btn-sub {
+        font-size: calc(8px * var(--m-btn-scale, 1) * var(--m-auto-scale, 1));
+        font-weight: 700; letter-spacing: 0.06em; color: rgba(255,255,255,0.68);
+        line-height: 1; pointer-events: none;
+      }
+      .m-btn.kind-steer { --m-base: 66px; border-color: rgba(244, 244, 245, 0.34); }
+      .m-btn.kind-pedal-thr { --m-base: 74px; border-radius: 16px; border-color: rgba(34, 197, 94, 0.55); background: rgba(12, 34, 22, 0.76); color: #86EFAC; }
+      .m-btn.kind-pedal-brk { --m-base: 64px; border-radius: 14px; border-color: rgba(239, 68, 68, 0.55); background: rgba(38, 13, 16, 0.76); color: #FCA5A5; }
+      .m-btn.kind-drift { --m-base: 58px; border-color: rgba(250, 204, 21, 0.52); background: rgba(36, 28, 10, 0.74); color: #FDE047; }
+      .m-btn.kind-ers { --m-base: 58px; border-color: rgba(56, 189, 248, 0.55); background: rgba(10, 28, 42, 0.76); color: #7DD3FC; }
+      .m-btn.kind-drs { --m-base: 52px; border-color: rgba(168, 85, 247, 0.55); background: rgba(28, 16, 42, 0.74); color: #D8B4FE; }
+      .m-btn.kind-air { --m-base: 58px; border-color: rgba(56, 189, 248, 0.65); background: rgba(8, 32, 48, 0.8); color: #38BDF8; }
+      .m-btn.kind-gear { --m-base: 48px; border-radius: 12px; border-color: rgba(255, 255, 255, 0.28); }
+      .m-btn.active {
+        transform: translate(-50%, -50%) scale(0.93);
+        background: rgba(225, 6, 0, 0.82); border-color: #FFF; color: #FFF;
+      }
+      .m-btn.kind-pedal-thr.active { background: rgba(34, 197, 94, 0.85); color: #052E16; }
+      .m-btn.kind-pedal-brk.active { background: rgba(239, 68, 68, 0.86); color: #FFF; }
+      .m-btn.kind-air.active { background: rgba(14, 165, 233, 0.88); color: #FFF; }
+      .m-btn.editor-mode { cursor: grab; opacity: 1 !important; border-style: dashed; }
+      .m-btn.editor-mode:active { cursor: grabbing; }
+      .m-btn.editor-selected {
+        border-style: solid; border-color: #FACC15 !important;
+        box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.35), 0 6px 18px rgba(0,0,0,0.6);
+      }
+
+      .mobile-editor-bar {
+        position: absolute; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%);
+        z-index: 45; pointer-events: auto; width: min(740px, calc(100vw - 20px));
+        background: rgba(9, 11, 16, 0.95); border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: 9px; padding: 9px 12px;
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+      }
+      .mobile-editor-title { font-size: 13px; font-weight: 700; color: #FFF; }
+      .mobile-editor-sub { font-size: 10px; color: #9CA3AF; }
+      .mobile-editor-ctrls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+      .device-pill {
+        display: inline-flex; align-items: center; gap: 5px;
+        padding: 3px 8px; border-radius: 4px; font-size: 10px; font-weight: 700;
+        background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.4); color: #7DD3FC;
+      }
+
+      .sim-root.is-mobile-ui .dock-keys,
+      .sim-root.is-mobile-ui .gantry-keys { display: none !important; }
+      .sim-root.is-mobile-ui.is-portrait .hub-bottom { margin-bottom: 136px; }
+      .sim-root.is-mobile-ui.is-portrait .hud-bottom { margin-bottom: 138px; }
+      .sim-root.is-mobile-ui.is-compact-h .hub-bottom { gap: 5px; }
+      .sim-root.is-mobile-ui.is-compact-h .hub-spec-strip { padding: 4px 10px; font-size: 10px; gap: 8px; }
+      .sim-root.is-mobile-ui.is-compact-h .hub-actions { max-width: 390px; gap: 8px; }
+      .sim-root.is-mobile-ui.is-compact-h .hub-card-btn { padding: 8px 12px; }
+
+      .sim-root.is-portrait .hud-top { align-items: flex-start; gap: 6px; }
+      .sim-root.is-portrait .timing-tower { width: 136px; padding: 5px 7px; }
+      .sim-root.is-portrait .timing-rows .timing-row:nth-child(n+6) { display: none; }
+      .sim-root.is-portrait .hud-actions { flex-wrap: wrap; justify-content: flex-end; max-width: 196px; }
+      .sim-root.is-portrait .minimap-svg { width: 90px; height: 64px; }
+      .sim-root.is-portrait .hud-center-top { top: auto; bottom: 268px; }
+      .sim-root.is-portrait .telemetry-dock { padding: 5px 8px; max-width: calc(100vw - 16px); }
+      .sim-root.is-portrait .right-col { min-width: 112px; }
+
+      .sim-root.is-compact-h .hud-layer { padding: max(5px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(5px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+      .sim-root.is-compact-h .timing-tower { width: 146px; padding: 5px 7px; }
+      .sim-root.is-compact-h .timing-rows .timing-row:nth-child(n+5) { display: none; }
+      .sim-root.is-compact-h .timing-pos { font-size: 16px; }
+      .sim-root.is-compact-h .minimap-box { padding: 4px; }
+      .sim-root.is-compact-h .minimap-svg { width: 82px; height: 56px; }
+      .sim-root.is-compact-h .telemetry-dock { padding: 4px 8px; }
+      .sim-root.is-compact-h .speed-val { font-size: 20px; }
+      .sim-root.is-compact-h .gear-val { font-size: 19px; }
+      .sim-root.is-compact-h .hub-layer { padding: 8px 14px; }
+      .sim-root.is-compact-h .hub-title { font-size: 17px; }
+      .sim-root.is-compact-h .hub-brand { padding: 6px 11px; }
+
       @media (max-width: 1040px) {
         .garage-main { grid-template-columns: 245px 1fr 230px; }
       }
@@ -443,8 +565,21 @@
         .garage-main { grid-template-columns: 1fr; }
         .garage-stage-center { min-height: 180px; }
         .circuit-grid, .config-grid { grid-template-columns: 1fr; }
-        .dock-grid { flex-wrap: wrap; justify-content: center; }
+        .dock-grid { flex-wrap: wrap; justify-content: center; gap: 8px; }
         .center-readout { border: none; padding: 4px 0; }
+      }
+      @media (max-width: 620px) {
+        .hub-layer { padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+        .hub-top { flex-direction: column; align-items: stretch; gap: 8px; }
+        .hub-title { font-size: 18px; }
+        .hub-spec-strip { gap: 7px; font-size: 10px; padding: 5px 10px; }
+        .modal-card { padding: 14px; max-height: 90dvh; }
+        .modal-title { font-size: 19px; }
+        .settings-tabs { flex-wrap: wrap; }
+        .kb-grid { grid-template-columns: 1fr; }
+        .setting-row { flex-direction: column; align-items: stretch; gap: 8px; }
+        .setting-ctrl { justify-content: flex-start; flex-wrap: wrap; }
+        .range-input { flex: 1; min-width: 120px; }
       }
     </style>
     <script type="importmap">
@@ -460,6 +595,7 @@
     <main class="sim-root">
       <div id="canvas-host" class="canvas-host"></div>
       <div id="ui-layer"></div>
+      <div id="mobile-controls-layer" class="mobile-controls-layer"></div>
     </main>
     <script type="module">
 import * as THREE from "three";
@@ -473,6 +609,34 @@ import {
   createPostPipeline,
   createVisualFx
 } from "./visuals.js";
+import {
+  isSupabaseConfigured,
+  sanitizeText,
+  sanitizeRoomCode,
+  normalizeDriverStatsPayload,
+  listApexMatches,
+  createApexMatch,
+  joinApexMatch,
+  launchApexMatch,
+  syncApexMatchDriver,
+  recordApexMatchResult,
+  subscribeToApexMatch,
+  getCurrentDriverSession,
+  signInDriver,
+  signUpDriver,
+  signOutDriver,
+  updateDriverNameInDb,
+  saveDriverStatsInDb
+} from "./supabase.js";
+
+function escapeHtml(raw) {
+  return String(raw ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
 // Scratch vectors used by SimEngine.resolveCollisions()
 const _fwd = new THREE.Vector3();
@@ -1040,12 +1204,12 @@ const F1_LIVERIES = [
 ];
 const TESLA_ROADSTER_SPEC = {
   id: "tesla-roadster",
-  name: "Tesla Roadster (F1 Adapted)",
+  name: "Tesla Model Y (SpaceX)",
   teamName: "Tesla Motorsport",
   driverCode: "TSLA",
-  primaryColor: "#C8102E",
+  primaryColor: "#F8FAFC",
   secondaryColor: "#14171F",
-  accentColor: "#E2E8F0",
+  accentColor: "#0F172A",
   helmetColor: "#F8FAFC",
   iceHp: 960,
   ersHp: 380,
@@ -1827,6 +1991,7 @@ class F1Audio {
 }
 const GEAR_RATIOS = [0, 3.35, 2.52, 1.98, 1.62, 1.36, 1.17, 1.03, 0.92];
 const WHEEL_R = 0.36;
+const TESLA_ROOF_SUPPORT = 1.33;
 const IDLE_RPM = 4200;
 const COMPOUNDS = {
   supersoft: { grip: 1.21, wear: 0.58, optTemp: 100, heat: 1.35, offTrackGrip: 0.6 },
@@ -1861,6 +2026,10 @@ class SimEngine {
   tyreWear = 100;
   tyreTemp = 78;
   brakeTempC = 340;
+  leftWingHealth = 100;
+  rightWingHealth = 100;
+  chassisHealth = 100;
+  powerUnitHealth = 100;
   integrity = 100;
   frontWingDamage = 0;
   spinVel = 0;
@@ -1910,7 +2079,9 @@ class SimEngine {
   airFuel = 100;
   airActive = false;
   airStabilizeActive = false;
+  invertedOnBack = false;
   airJetTimer = 0;
+  groundShadowY = 0;
   durabilityMult = 1;
   wingDurabilityMult = 1;
   aiCars = [];
@@ -1936,6 +2107,18 @@ class SimEngine {
     const prof = getDurabilityProfile(this.config);
     this.durabilityMult = prof.durabilityMult;
     this.wingDurabilityMult = prof.wingDurabilityMult;
+  }
+  applyComponentDamage({ leftWing = 0, rightWing = 0, chassis = 0, powerUnit = 0 }) {
+    this.leftWingHealth = THREE.MathUtils.clamp(this.leftWingHealth - leftWing / this.wingDurabilityMult, 0, 100);
+    this.rightWingHealth = THREE.MathUtils.clamp(this.rightWingHealth - rightWing / this.wingDurabilityMult, 0, 100);
+    this.chassisHealth = THREE.MathUtils.clamp(this.chassisHealth - chassis / this.durabilityMult, 0, 100);
+    this.powerUnitHealth = THREE.MathUtils.clamp(this.powerUnitHealth - powerUnit / this.durabilityMult, 0, 100);
+    this.syncOverallIntegrity();
+  }
+  syncOverallIntegrity() {
+    this.frontWingDamage = THREE.MathUtils.clamp((200 - this.leftWingHealth - this.rightWingHealth) / 200, 0, 1);
+    const weighted = this.leftWingHealth * 0.15 + this.rightWingHealth * 0.15 + this.chassisHealth * 0.4 + this.powerUnitHealth * 0.3;
+    this.integrity = Math.round(THREE.MathUtils.clamp(Math.min(this.chassisHealth, this.powerUnitHealth, weighted), 0, 100));
   }
   updateConfigInPlace(cfg) {
     this.config = { ...cfg };
@@ -1966,6 +2149,10 @@ class SimEngine {
     this.tyreWear = 100;
     this.tyreTemp = 78;
     this.brakeTempC = 340;
+    this.leftWingHealth = 100;
+    this.rightWingHealth = 100;
+    this.chassisHealth = 100;
+    this.powerUnitHealth = 100;
     this.integrity = 100;
     this.frontWingDamage = 0;
     this.spinVel = 0;
@@ -2006,6 +2193,7 @@ class SimEngine {
     this.airFuel = 100;
     this.airActive = false;
     this.airStabilizeActive = false;
+    this.invertedOnBack = false;
     this.airJetTimer = 0;
     const isRace = this.config.sessionMode === "race";
     const slot = isRace ? 7 : 0;
@@ -2015,6 +2203,7 @@ class SimEngine {
     const lat = isRace ? (slot % 2 === 0 ? -3 : 3) : 0;
     this.pos.copy(s.point).addScaledVector(s.right, lat);
     this.pos.y += Math.sin(s.banking) * lat + 0.04;
+    this.groundShadowY = this.pos.y;
     this.yaw = Math.atan2(-s.tangent.x, -s.tangent.z);
     this.headingVelYaw = this.yaw;
     this.trackT = t0;
@@ -2055,6 +2244,10 @@ class SimEngine {
   triggerWipeout(reason, spinSign, impactX, impactY, impactZ) {
     if (this.phase === "wipedout" || this.phase === "finished") return;
     this.phase = "wipedout";
+    this.leftWingHealth = 0;
+    this.rightWingHealth = 0;
+    this.chassisHealth = 0;
+    this.powerUnitHealth = 0;
     this.integrity = 0;
     this.frontWingDamage = 1;
     this.wipeoutReason = reason;
@@ -2072,11 +2265,18 @@ class SimEngine {
     this.hopY = 0;
     this.airActive = false;
     this.airStabilizeActive = false;
-    this.airVelY = Math.min(0, this.airVelY);
+    this.airPitchVel = 0;
+    this.airFlipAccum = 0;
+    if (this.airY > 0.04 || this.pos.y > this.groundShadowY + 0.12) {
+      this.airVelY = Math.min(-2.5, this.airVelY);
+    } else {
+      this.airVelY = Math.min(0, this.airVelY);
+    }
     this.spinVel = (spinSign || 1) * (3.8 + Math.min(2.6, this.speed * 0.04));
     this.speed *= 0.48;
     this.hitShake = 1;
-    this.pendingImpacts.push({ x: impactX, y: impactY + 0.35, z: impactZ, severity: 1, kind: "crash" });
+    const fxImpY = this.invertedOnBack ? this.groundShadowY + 0.28 : impactY + 0.35;
+    this.pendingImpacts.push({ x: impactX, y: fxImpY, z: impactZ, severity: 1, kind: "crash" });
     this.onImpact?.(1);
   }
   step(dtRaw, thr, brk, stL, stR, ersBtn, drsTap, shiftUp, shiftDown, driftBtn = false, airBoostBtn = false, airStabilizeBtn = false) {
@@ -2127,31 +2327,55 @@ class SimEngine {
       this.pos.z += -Math.cos(this.headingVelYaw) * this.speed * dt;
       resolveTrackBarriers(this.circuit, this.pos, prevWX, prevWZ, prevWY, this.pos.y, 1.05);
       const postW = findClosestSample(this.circuit, this.pos, this.trackT);
+      this.trackT = postW.sample.t;
       this.latOff = postW.lateralOffset;
       const wallSideW = this.latOff < 0 ? postW.sample.leftWallDist : postW.sample.rightWallDist;
       const outsideW = Math.abs(this.latOff) > wallSideW;
-      const roadYW = outsideW
+      const underBridgeW = postW.sample.isBridge && this.pos.y < postW.sample.point.y - 1.2;
+      const roadYW = (outsideW || underBridgeW)
         ? sampleGroundY(this.circuit, this.pos.x, this.pos.z) + 0.04
         : postW.sample.point.y + Math.sin(postW.sample.banking) * this.latOff + 0.04;
-      if (this.airY > 0 || this.airVelY !== 0) {
-        this.airVelY -= 20 * dt;
+      this.groundShadowY = roadYW;
+      let roofSupportW = (drive.isTesla && this.invertedOnBack) ? TESLA_ROOF_SUPPORT * (1 - Math.cos(this.airPitch)) * 0.5 : 0;
+      let roadMinYW = roadYW + roofSupportW;
+      if (this.airY > 0.01 || this.airVelY !== 0 || this.pos.y > roadMinYW + 0.02) {
+        this.airVelY -= 24 * dt;
         this.pos.y += this.airVelY * dt;
-        if (this.pos.y <= roadYW) {
-          this.pos.y = roadYW;
+        if (this.pos.y <= roadMinYW) {
+          if (drive.isTesla && !this.invertedOnBack) {
+            const pModLand = Math.atan2(Math.sin(this.airPitch), Math.cos(this.airPitch));
+            if (Math.abs(pModLand) > 1.35) {
+              this.invertedOnBack = true;
+              roofSupportW = TESLA_ROOF_SUPPORT * (1 - Math.cos(this.airPitch)) * 0.5;
+              roadMinYW = roadYW + roofSupportW;
+              this.pendingImpacts.push({ x: this.pos.x, y: roadYW + 0.14, z: this.pos.z, severity: 0.65, kind: "spark" });
+            }
+          }
+          this.pos.y = roadMinYW;
           this.airY = 0;
           this.airVelY = 0;
         } else {
-          this.airY = this.pos.y - roadYW;
+          this.airY = this.pos.y - roadMinYW;
         }
       } else {
-        this.pos.y = Math.max(roadYW, THREE.MathUtils.lerp(this.pos.y, roadYW, 1 - Math.exp(-36 * dt)));
+        this.pos.y = roadMinYW;
+        this.airY = 0;
+        this.airVelY = 0;
       }
-      this.airPitch = THREE.MathUtils.lerp(this.airPitch, 0, 1 - Math.exp(-8 * dt));
-      this.pitch = THREE.MathUtils.lerp(this.pitch, 0, 1 - Math.exp(-10 * dt));
+      if (this.invertedOnBack) {
+        const pModW = Math.atan2(Math.sin(this.airPitch), Math.cos(this.airPitch));
+        const backTgtW = this.airPitch - pModW + (pModW >= 0 ? Math.PI : -Math.PI);
+        this.airPitch = THREE.MathUtils.lerp(this.airPitch, backTgtW, 1 - Math.exp(-14 * dt));
+        this.pitch = this.airPitch;
+      } else {
+        const nearUpW = Math.round(this.airPitch / (Math.PI * 2)) * Math.PI * 2;
+        this.airPitch = THREE.MathUtils.lerp(this.airPitch, nearUpW, 1 - Math.exp(-10 * dt));
+        this.pitch = Math.abs(this.airPitch - nearUpW) > 0.03 ? this.airPitch : THREE.MathUtils.lerp(this.pitch, nearUpW, 1 - Math.exp(-12 * dt));
+      }
       this.roll = THREE.MathUtils.lerp(this.roll, THREE.MathUtils.clamp(this.spinVel * 0.015, -0.05, 0.05), 1 - Math.exp(-10 * dt));
       this.wheelSpin += this.speed / WHEEL_R * dt;
       if (this.wipeoutElapsedS < 3.5 && Math.random() < dt * 18) {
-        this.pendingImpacts.push({ x: this.pos.x, y: this.pos.y + 0.35, z: this.pos.z, severity: 0.7, kind: "smoke" });
+        this.pendingImpacts.push({ x: this.pos.x, y: Math.max(roadYW + 0.24, this.pos.y + (this.invertedOnBack ? -0.82 : 0.35)), z: this.pos.z, severity: 0.7, kind: "smoke" });
       }
       return;
     }
@@ -2164,7 +2388,7 @@ class SimEngine {
     this.brakeS = THREE.MathUtils.lerp(this.brakeS, brk, 1 - Math.exp(-22 * dt));
     const sens = THREE.MathUtils.clamp(this.config.steerSens ?? 1, 0.7, 1.35);
     const targetSteer = THREE.MathUtils.clamp((stL - stR) * sens, -1, 1);
-    const damageTurnPenalty = 1 - this.frontWingDamage * 0.22;
+    const damageTurnPenalty = 1 - this.frontWingDamage * 0.24;
     const isAirPre = drive.isTesla && this.airY > 0.08;
     const steerSpeed = isAirPre ? 22 : (Math.abs(targetSteer) > 0.05 ? 11.5 * susp.turnInMult * diffSpec.turnInMult * damageTurnPenalty * (0.7 + 0.3 * sens) : 15);
     this.steerInput = THREE.MathUtils.lerp(this.steerInput, targetSteer, 1 - Math.exp(-steerSpeed * dt));
@@ -2345,12 +2569,12 @@ class SimEngine {
       }
     }
     const comp = COMPOUNDS[this.config.compound] ?? COMPOUNDS.soft;
-    const chassisDmg = 1 - this.integrity / 100;
-    const wingDmgDf = 1 - this.frontWingDamage * 0.28;
-    const wingDmgDrag = 1 + this.frontWingDamage * 0.16;
-    const floorDmgDf = 1 - chassisDmg * 0.14;
-    const floorDmgDrag = 1 + chassisDmg * 0.11;
-    const engDmgPower = this.integrity < 55 ? 1 - (55 - this.integrity) / 55 * 0.08 : 1;
+    const chassisDmg = 1 - this.chassisHealth / 100;
+    const wingDmgDf = 1 - this.frontWingDamage * 0.30;
+    const wingDmgDrag = 1 + this.frontWingDamage * 0.18;
+    const floorDmgDf = 1 - chassisDmg * 0.16;
+    const floorDmgDrag = 1 + chassisDmg * 0.12;
+    const engDmgPower = this.powerUnitHealth < 70 ? 1 - (70 - this.powerUnitHealth) / 70 * 0.14 : 1;
     const totalDfMult = baseDfMult * wingDmgDf * floorDmgDf;
     const totalDragMult = baseDragMult * wingDmgDrag * floorDmgDrag;
     const drsD = this.drsActive ? 0.76 : 1;
@@ -2359,8 +2583,9 @@ class SimEngine {
     const boostPowerMult = this.driftBoostT > 0 ? [1, 1.24, 1.36, 1.48][this.driftBoostTier] : 1;
     const fDown = 2.75 * totalDfMult * this.speed * this.speed * drsDF * (this.isOffTrack ? 0.75 : 1);
     const fNorm = mass * 9.81 + fDown;
+    if (!drive.isTesla) this.invertedOnBack = false;
     const wasAirborneBefore = drive.isTesla && this.airY > 0.08;
-    // SpaceX Cold-Gas Air Fuel, Propulsion & Stabilizer Physics (Tesla Roadster)
+    // SpaceX Cold-Gas Air Fuel, Propulsion & Stabilizer Physics (Tesla Model Y)
     let firingAirBoost = false;
     let stabilizeActive = false;
     if (drive.isTesla && this.phase === "racing") {
@@ -2371,6 +2596,10 @@ class SimEngine {
         firingAirBoost = true;
         this.airActive = true;
         this.airFuel = Math.max(0, this.airFuel - 23 * dt);
+        if (this.invertedOnBack) {
+          this.invertedOnBack = false;
+          this.airVelY = Math.max(this.airVelY, 5.8);
+        }
         const upAccel = this.airY < 20 ? 44 : 20;
         this.airVelY += upAccel * dt;
         this.airJetTimer -= dt;
@@ -2395,9 +2624,15 @@ class SimEngine {
         this.airActive = false;
         this.airJetTimer = 0;
       }
-      if (airStabilizeBtn && (wasAirborneBefore || firingAirBoost) && this.airFuel > 0.2) {
+      if (airStabilizeBtn && (wasAirborneBefore || firingAirBoost || this.invertedOnBack) && this.airFuel > 0.2) {
         stabilizeActive = true;
         this.airFuel = Math.max(0, this.airFuel - 4.5 * dt);
+        if (this.invertedOnBack) {
+          this.invertedOnBack = false;
+          this.airVelY = Math.max(this.airVelY, 7.4);
+          this.pendingImpacts.push({ x: this.pos.x, y: this.pos.y - 0.85, z: this.pos.z, severity: 0.5, kind: "airJet" });
+          this.onAirJet?.();
+        }
       }
     } else {
       this.airActive = false;
@@ -2429,11 +2664,22 @@ class SimEngine {
           this.airPitch += this.airPitchVel * dt;
           this.airFlipAccum += Math.abs(this.airPitchVel) * dt;
           if (this.airY < 1.35 && this.airVelY < 0 && Math.abs(flipIn) < 0.05) {
-            const nearP = Math.round(this.airPitch / (Math.PI * 2)) * Math.PI * 2;
-            this.airPitch = THREE.MathUtils.lerp(this.airPitch, nearP, 1 - Math.exp(-8 * dt));
+            const pModNow = Math.atan2(Math.sin(this.airPitch), Math.cos(this.airPitch));
+            if (Math.abs(pModNow) < 0.72) {
+              const nearP = this.airPitch - pModNow;
+              this.airPitch = THREE.MathUtils.lerp(this.airPitch, nearP, 1 - Math.exp(-8 * dt));
+            }
           }
         }
       }
+    } else if (drive.isTesla && this.invertedOnBack) {
+      this.airY = 0;
+      this.airVelY = 0;
+      this.airPitchVel = 0;
+      this.airFlipAccum = 0;
+      const pMod = Math.atan2(Math.sin(this.airPitch), Math.cos(this.airPitch));
+      const backTarget = this.airPitch - pMod + (pMod >= 0 ? Math.PI : -Math.PI);
+      this.airPitch = THREE.MathUtils.lerp(this.airPitch, backTarget, 1 - Math.exp(-12 * dt));
     } else {
       this.airY = 0;
       this.airVelY = 0;
@@ -2443,8 +2689,9 @@ class SimEngine {
     }
 
     const airborne = drive.isTesla && (wasAirborneBefore || this.airY > 0.08 || firingAirBoost);
+    const onBackGrounded = drive.isTesla && this.invertedOnBack && !airborne;
     const fDrag = 0.72 * totalDragMult * this.speed * this.speed * drsD * boostDragMult * (1 - tow * 0.18) * (airborne ? 0.32 : 1);
-    const fRoll = airborne ? 0 : 180 + (this.isOffTrack ? 1100 + this.speed * 48 : 0);
+    const fRoll = airborne ? 0 : onBackGrounded ? (2200 + this.speed * 90) : (180 + (this.isOffTrack ? 1100 + this.speed * 48 : 0));
     const thermGrip = 1 - THREE.MathUtils.clamp(Math.abs(this.tyreTemp - comp.optTemp) / 130, 0, 0.14);
     const wearGrip = 0.8 + 0.2 * (this.tyreWear / 100);
     const surfGrip = this.isOffTrack ? comp.offTrackGrip : onKerb ? 0.97 * (susp.kerbGripMult / drive.floor.kerbSensitivity) : 1;
@@ -2455,13 +2702,13 @@ class SimEngine {
     const torque = 425 * eng.torqueMult * lowEndFactor * (0.74 + 0.35 * Math.sin(rpmNorm * Math.PI * 0.82)) * gRatio * finalDrive;
     const ersBoost = 1.22 + eng.ersHp * (drive.isTesla ? 1 : ersMap.deployBoostMult) / 160 * 0.24 * (this.speed < 48 ? ersMap.lowSpeedBoostMult : 1);
     const powerMult = (this.ersActive ? ersBoost : 1) * (this.shiftBoostT > 0 ? 1.04 : 1) * boostPowerMult * engDmgPower;
-    const effectiveThr = this.driftBoostT > 0 ? Math.max(0.88, this.throttleS) : this.ersActive ? Math.max(0.95, this.throttleS) : (airborne ? 0 : this.throttleS);
-    let fDrive = this.phase === "racing" ? torque / WHEEL_R * powerMult * effectiveThr : 0;
+    const effectiveThr = this.driftBoostT > 0 ? Math.max(0.88, this.throttleS) : this.ersActive ? Math.max(0.95, this.throttleS) : ((airborne || onBackGrounded) ? 0 : this.throttleS);
+    let fDrive = (this.phase === "racing" && !onBackGrounded) ? torque / WHEEL_R * powerMult * effectiveThr : 0;
     if (airborne && this.ersActive && this.phase === "racing") {
       fDrive = Math.max(fDrive, mass * 22);
     }
     const tracCap = fNorm * mu * diffSpec.exitTractionMult * (1 + this.lineMastery * 0.06) * (this.driftBoostT > 0 ? 1.45 : this.ersActive ? 1.38 : this.driftActive ? 1.15 : 1);
-    if (!airborne && fDrive > tracCap) {
+    if (!airborne && !onBackGrounded && fDrive > tracCap) {
       this.throttleDisp = Math.max(0, this.throttleDisp - dt * 1.4);
       fDrive = tracCap + (fDrive - tracCap) * 0.3;
     } else if (this.throttleS > 0.3) {
@@ -2469,7 +2716,7 @@ class SimEngine {
     }
     const overHeatC = Math.max(0, this.brakeTempC - brkSpec.thermalCeilingC);
     const brakeThermalEff = Math.max(0.76, 1 - overHeatC / 420);
-    const fBrake = !airborne && this.brakeS > 0.01 && this.speed > 0.2
+    const fBrake = !airborne && !onBackGrounded && this.brakeS > 0.01 && this.speed > 0.2
       ? Math.min(brkSpec.maxForceN, fNorm * mu * 1.18 * brkSpec.biteMult * (1 + this.cleanAirBrake * 0.07)) * brakeThermalEff * this.brakeS
       : 0;
     const brakeHeatIn = fBrake * this.speed * 18e-5;
@@ -2497,7 +2744,8 @@ class SimEngine {
     const maxLatAccel = aeroCornerG * 9.81 * mu * diffSpec.stabilityMult * (1 + this.trailBrake * 0.15 * brkSpec.trailMult) * (this.driftActive ? 1.16 : 1);
     const maxYawRate = Math.min(2.55, maxLatAccel / Math.max(this.speed, 9));
     const steerCurve = airborne ? this.steerInput : Math.sign(this.steerInput) * Math.pow(Math.abs(this.steerInput), 1.05);
-    let targetYawRate = airborne ? steerCurve * 4.35 : steerCurve * maxYawRate;
+    const wingImbalance = (!airborne && !onBackGrounded) ? ((this.rightWingHealth - this.leftWingHealth) / 100) * 0.095 : 0;
+    let targetYawRate = airborne ? steerCurve * 4.35 : onBackGrounded ? steerCurve * 0.25 : (steerCurve + wingImbalance) * maxYawRate;
     if (this.driftActive && !airborne) {
       const into = targetSteer * this.driftDir;
       const driftYawFactor = 0.45 + into * 0.52;
@@ -2525,6 +2773,19 @@ class SimEngine {
     const barRes = resolveTrackBarriers(this.circuit, this.pos, prevX, prevZ, prevY, nextWorldY, 1.05);
     let post = findClosestSample(this.circuit, this.pos, this.trackT);
     this.latOff = post.lateralOffset;
+    const wallSideDist = this.latOff < 0 ? post.sample.leftWallDist : post.sample.rightWallDist;
+    const outsideBar = Math.abs(this.latOff) > wallSideDist;
+    const bankY = Math.sin(post.sample.banking) * this.latOff;
+    const kerbBump = !airborne && onKerb ? Math.sin(this.wheelSpin * 2.5) * 0.012 : 0;
+    const roadSurfaceY = post.sample.point.y + bankY + kerbBump + 0.04;
+    const underBridge = post.sample.isBridge && nextWorldY < post.sample.point.y - 1.2;
+    const surfaceY = (outsideBar || underBridge)
+      ? sampleGroundY(this.circuit, this.pos.x, this.pos.z) + 0.04
+      : roadSurfaceY;
+    const groundH = surfaceY + this.hopY;
+    this.groundShadowY = groundH;
+    const roofSupport = drive.isTesla ? TESLA_ROOF_SUPPORT * (1 - Math.cos(this.airPitch)) * 0.5 : 0;
+    const groundMinY = groundH + roofSupport;
     if (barRes.hit) {
       const vX = -Math.sin(this.headingVelYaw) * this.speed;
       const vZ = -Math.cos(this.headingVelYaw) * this.speed;
@@ -2534,15 +2795,32 @@ class SimEngine {
         const impactFrac = Math.min(1, wallImpactSpd / Math.max(this.speed, 1));
         const latSign = Math.sign((post.sample.right.x * barRes.nx + post.sample.right.z * barRes.nz) || 1);
         if (this.phase === "racing" && this.impactCooldown <= 0 && wallImpactSpd >= 2.5) {
-          const wallDmg = THREE.MathUtils.clamp((wallImpactSpd - 2.2) * 3.4 / this.durabilityMult, 2, 52);
+          const wallDmg = THREE.MathUtils.clamp((wallImpactSpd - 2.2) * 3.4, 2, 52);
           const wallLethalSpd = 15.5 * Math.sqrt(this.durabilityMult);
-          if (wallImpactSpd >= wallLethalSpd || this.integrity - wallDmg <= 0) {
+          const hitFwd = -(barRes.nx * (-Math.sin(this.yaw)) + barRes.nz * (-Math.cos(this.yaw)));
+          const hitRgt = -(barRes.nx * Math.cos(this.yaw) + barRes.nz * (-Math.sin(this.yaw)));
+          const isFront = hitFwd > 0.2;
+          const isRear = hitFwd < -0.25;
+          const lwDmg = isFront ? wallDmg * (hitRgt < 0.35 ? 1.55 : 0.75) : (!isRear && hitRgt < 0 ? wallDmg * 1.15 : wallDmg * 0.15);
+          const rwDmg = isFront ? wallDmg * (hitRgt > -0.35 ? 1.55 : 0.75) : (!isRear && hitRgt >= 0 ? wallDmg * 1.15 : wallDmg * 0.15);
+          const chDmg = wallDmg * (isFront || isRear ? 0.92 : 1.0);
+          const puDmg = isRear ? wallDmg * 1.35 : (!isFront ? wallDmg * 0.45 : wallDmg * 0.22);
+          if (
+            wallImpactSpd >= wallLethalSpd ||
+            this.chassisHealth - chDmg / this.durabilityMult <= 0 ||
+            this.powerUnitHealth - puDmg / this.durabilityMult <= 0
+          ) {
             this.headingVelYaw = Math.atan2(-(vX - vDotN * 0.65 * barRes.nx), -(vZ - vDotN * 0.65 * barRes.nz));
-            this.triggerWipeout("High-speed barrier impact", latSign, this.pos.x, this.pos.y, this.pos.z);
+            this.pos.y = Math.max(groundMinY, nextWorldY);
+            this.airY = Math.max(0, this.pos.y - groundMinY);
+            const reason = this.powerUnitHealth - puDmg / this.durabilityMult <= 0 ? "Terminal power unit barrier crash" : "High-speed barrier impact";
+            this.triggerWipeout(reason, latSign, this.pos.x, this.pos.y, this.pos.z);
             return;
           }
-          this.integrity = Math.max(1, this.integrity - wallDmg);
-          this.frontWingDamage = Math.min(1, this.frontWingDamage + impactFrac * 0.28 / this.wingDurabilityMult);
+          this.applyComponentDamage({ leftWing: lwDmg, rightWing: rwDmg, chassis: chDmg, powerUnit: puDmg });
+          this.chassisHealth = Math.max(1, this.chassisHealth);
+          this.powerUnitHealth = Math.max(1, this.powerUnitHealth);
+          this.syncOverallIntegrity();
           this.spinVel += latSign * impactFrac * 2.1;
           this.hitShake = Math.min(0.9, wallImpactSpd / 14);
           this.impactCooldown = 0.26;
@@ -2559,38 +2837,87 @@ class SimEngine {
         this.speed *= Math.max(0.45, 0.96 - impactFrac * 0.42);
       }
     }
-    if (this.phase === "racing" && !airborne && this.integrity > 25) {
+    if (this.phase === "racing" && !airborne && this.chassisHealth > 25) {
       const gravelWear = this.isOffTrack && this.speed > 34 ? (this.speed - 34) * 0.045 : 0;
       const plankWear = onKerb && this.speed > 55 && susp.rideHeightDelta < -0.015 ? 0.55 : 0;
       const surfaceWear = (gravelWear + plankWear) / this.durabilityMult;
-      if (surfaceWear > 0) this.integrity = Math.max(25, this.integrity - surfaceWear * dt);
+      if (surfaceWear > 0) {
+        this.chassisHealth = Math.max(25, this.chassisHealth - surfaceWear * dt);
+        this.syncOverallIntegrity();
+      }
     }
-    const wallSideDist = this.latOff < 0 ? post.sample.leftWallDist : post.sample.rightWallDist;
-    const outsideBar = Math.abs(this.latOff) > wallSideDist;
-    const bankY = Math.sin(post.sample.banking) * this.latOff;
-    const kerbBump = !airborne && onKerb ? Math.sin(this.wheelSpin * 2.5) * 0.012 : 0;
-    const roadSurfaceY = post.sample.point.y + bankY + kerbBump + 0.04;
-    const underBridge = post.sample.isBridge && nextWorldY < post.sample.point.y - 1.2;
-    const surfaceY = (outsideBar || underBridge)
-      ? sampleGroundY(this.circuit, this.pos.x, this.pos.z) + 0.04
-      : roadSurfaceY;
-    const groundH = surfaceY + this.hopY;
-    if (drive.isTesla && (nextWorldY > groundH + 0.01 || this.airVelY > 0)) {
+    if (onBackGrounded && this.speed > 4 && Math.random() < dt * 24) {
+      this.pendingImpacts.push({ x: this.pos.x, y: groundH + 0.08, z: this.pos.z, severity: 0.45, kind: "spark" });
+    }
+    if (drive.isTesla && (nextWorldY > groundMinY + 0.01 || this.airVelY > 0)) {
       const maxWorldY = groundH + 22;
       if (nextWorldY > maxWorldY) {
         nextWorldY = maxWorldY;
         this.airVelY = Math.min(this.airVelY, 0);
       }
       this.pos.y = nextWorldY;
-      this.airY = Math.max(0, this.pos.y - groundH);
+      this.airY = Math.max(0, this.pos.y - groundMinY);
     } else {
-      const didFlipBoost = drive.isTesla && this.airFlipAccum >= 4.2;
+      if (drive.isTesla && !this.invertedOnBack && (this.airY > 0.01 || this.airVelY < -0.8)) {
+        const pitchMod = Math.atan2(Math.sin(this.airPitch), Math.cos(this.airPitch));
+        const absPitch = Math.abs(pitchMod);
+        const fallSpd = Math.max(0, -this.airVelY);
+        if (absPitch > 1.35) {
+          const invFrac = THREE.MathUtils.clamp((absPitch - 1.35) / (Math.PI - 1.35), 0, 1);
+          const roofDmg = THREE.MathUtils.clamp((10 + fallSpd * 2.0) * (0.65 + invFrac * 0.65), 8, 48);
+          const sev = THREE.MathUtils.clamp(roofDmg / 42, 0.35, 0.95);
+          this.invertedOnBack = true;
+          this.driftActive = false;
+          this.driftDir = 0;
+          this.driftCharge = 0;
+          this.driftLevel = 0;
+          this.speed *= 0.68;
+          this.spinVel += (Math.random() < 0.5 ? -1 : 1) * (0.4 + invFrac * 0.8);
+          this.hitShake = Math.max(this.hitShake, sev);
+          this.pendingImpacts.push({ x: this.pos.x, y: groundH + 0.14, z: this.pos.z, severity: sev, kind: "spark" });
+          this.onImpact?.(sev);
+          if (this.phase === "racing") {
+            if (this.chassisHealth - roofDmg / this.durabilityMult <= 0) {
+              const backTgt = this.airPitch - pitchMod + (pitchMod >= 0 ? Math.PI : -Math.PI);
+              this.airPitch = backTgt;
+              this.pos.y = groundH + TESLA_ROOF_SUPPORT;
+              this.airY = 0;
+              this.airVelY = 0;
+              this.airPitchVel = 0;
+              this.airFlipAccum = 0;
+              this.triggerWipeout("Upside-down roof landing", 1, this.pos.x, groundH + 0.25, this.pos.z);
+              return;
+            }
+            this.applyComponentDamage({ leftWing: roofDmg * 0.3, rightWing: roofDmg * 0.3, chassis: roofDmg, powerUnit: roofDmg * 0.4 });
+            this.chassisHealth = Math.max(1, this.chassisHealth);
+            this.powerUnitHealth = Math.max(1, this.powerUnitHealth);
+            this.syncOverallIntegrity();
+          }
+        } else if (absPitch > 0.62) {
+          const scuffDmg = THREE.MathUtils.clamp(4 + fallSpd * 1.1, 3, 18);
+          if (this.phase === "racing") {
+            this.applyComponentDamage({ leftWing: scuffDmg * 0.4, rightWing: scuffDmg * 0.4, chassis: scuffDmg });
+            this.chassisHealth = Math.max(1, this.chassisHealth);
+            this.syncOverallIntegrity();
+          }
+          this.speed *= 0.85;
+          const sev = THREE.MathUtils.clamp(scuffDmg / 32, 0.2, 0.65);
+          this.hitShake = Math.max(this.hitShake, sev);
+          this.pendingImpacts.push({ x: this.pos.x, y: groundH + 0.14, z: this.pos.z, severity: sev, kind: "spark" });
+          this.onImpact?.(sev);
+          this.invertedOnBack = false;
+        } else {
+          this.invertedOnBack = false;
+        }
+      }
+      const didFlipBoost = drive.isTesla && !this.invertedOnBack && this.airFlipAccum >= 4.2;
       this.airY = 0;
       this.airVelY = 0;
-      this.airPitch = 0;
+      if (!this.invertedOnBack) this.airPitch = 0;
       this.airPitchVel = 0;
       this.airFlipAccum = 0;
-      this.pos.y = Math.max(groundH, THREE.MathUtils.lerp(this.pos.y, groundH, 1 - Math.exp(-36 * dt)));
+      const targetGroundY = groundH + (drive.isTesla && this.invertedOnBack ? TESLA_ROOF_SUPPORT * (1 - Math.cos(this.airPitch)) * 0.5 : 0);
+      this.pos.y = Math.max(targetGroundY, THREE.MathUtils.lerp(this.pos.y, targetGroundY, 1 - Math.exp(-36 * dt)));
       if (didFlipBoost && this.phase === "racing") {
         this.driftBoostTier = 3;
         this.driftBoostT = 2.0;
@@ -2612,14 +2939,14 @@ class SimEngine {
     this.gLat = targetYawRate * this.speed / 9.81;
     const suspPitch = THREE.MathUtils.clamp(this.gLong * 9e-3, -0.025, 0.025);
     const suspRoll = THREE.MathUtils.clamp(-this.gLat * 0.012 * susp.rollStiffness, -0.042, 0.042);
-    this.pitch = this.airY > 0.08
+    this.pitch = (this.airY > 0.08 || (drive.isTesla && this.invertedOnBack))
       ? this.airPitch
       : THREE.MathUtils.lerp(this.pitch, suspPitch, 1 - Math.exp(-14 * dt));
-    this.roll = this.airY > 0.08
+    this.roll = (this.airY > 0.08 || (drive.isTesla && this.invertedOnBack))
       ? THREE.MathUtils.lerp(this.roll, 0, 1 - Math.exp((stabilizeActive ? -16 : -10) * dt))
       : THREE.MathUtils.lerp(this.roll, suspRoll, 1 - Math.exp(-14 * dt));
     this.wheelSpin += this.speed / WHEEL_R * dt;
-    if (!airborne) {
+    if (!airborne && !this.invertedOnBack) {
       const heatGain = this.speed / 90 * 1.3 * comp.heat - this.lineMastery * 1.1 + (this.driftActive ? 0.65 : 0);
       this.tyreTemp = THREE.MathUtils.lerp(this.tyreTemp, THREE.MathUtils.clamp(78 + heatGain * 14, 68, 122), 1 - Math.exp(-0.22 * dt));
       const wearD = (0.03 + (this.isOffTrack ? 0.22 : 0) + (this.driftActive ? 0.08 : 0)) * comp.wear * eng.wearMult * (1 - this.lineMastery * 0.22);
@@ -3024,9 +3351,15 @@ class SimEngine {
             : isPlayerRear
               ? THREE.MathUtils.clamp(relSpd * 2.6 + 4, 5, 72)
               : THREE.MathUtils.clamp(relSpd * 1.9 + Math.abs(ai.latVel) * 1.2, 3, 42);
-          const dmg = rawDmg / this.durabilityMult;
           const durScale = Math.sqrt(this.durabilityMult);
-          const isTerminal = relSpd >= 15.5 * durScale || (isPlayerNose && relSpd >= 9.5 * durScale && this.speed > 36) || this.integrity - dmg <= 0;
+          const lwCol = isPlayerNose ? rawDmg * (lx >= -0.3 ? 1.65 : 0.75) : (!isPlayerRear && lx >= 0 ? rawDmg * 1.2 : 0);
+          const rwCol = isPlayerNose ? rawDmg * (lx <= 0.3 ? 1.65 : 0.75) : (!isPlayerRear && lx < 0 ? rawDmg * 1.2 : 0);
+          const chCol = rawDmg * (isPlayerNose || isPlayerRear ? 0.9 : 1.0);
+          const puCol = isPlayerRear ? rawDmg * 1.45 : (!isPlayerNose ? rawDmg * 0.4 : rawDmg * 0.2);
+          const isTerminal = relSpd >= 15.5 * durScale ||
+            (isPlayerNose && relSpd >= 9.5 * durScale && this.speed > 36) ||
+            this.chassisHealth - chCol / this.durabilityMult <= 0 ||
+            this.powerUnitHealth - puCol / this.durabilityMult <= 0;
           if (isTerminal) {
             if (!ai.wipedOut && (relSpd >= 11 || isNoseOrRear)) {
               ai.wipedOut = true;
@@ -3039,11 +3372,10 @@ class SimEngine {
             this.triggerWipeout(reason, lx >= 0 ? 1 : -1, contactX, contactY, contactZ);
             return;
           }
-          this.integrity = Math.max(1, this.integrity - dmg);
-          if (isPlayerNose || (!isNoseOrRear && relSpd > 5.5)) {
-            const wingHit = isPlayerNose ? THREE.MathUtils.clamp(relSpd * 0.046, 0.12, 0.48) : THREE.MathUtils.clamp((relSpd - 4) * 0.022, 0.03, 0.14);
-            this.frontWingDamage = Math.min(1, this.frontWingDamage + wingHit / this.wingDurabilityMult);
-          }
+          this.applyComponentDamage({ leftWing: lwCol, rightWing: rwCol, chassis: chCol, powerUnit: puCol });
+          this.chassisHealth = Math.max(1, this.chassisHealth);
+          this.powerUnitHealth = Math.max(1, this.powerUnitHealth);
+          this.syncOverallIntegrity();
           const sev = THREE.MathUtils.clamp(relSpd / 14, 0.22, 0.92);
           this.hitShake = Math.max(this.hitShake, sev * 0.85);
           this.spinVel += (lx >= 0 ? 1 : -1) * (0.65 + sev * 1.65);
@@ -3076,14 +3408,19 @@ class SimEngine {
         }
         resolveTrackBarriers(this.circuit, this.pos, prevCX, prevCZ, prevCY, this.pos.y, 1.05);
         const snap = findClosestSample(this.circuit, this.pos, this.trackT);
+        this.trackT = snap.sample.t;
         this.latOff = snap.lateralOffset;
         if (this.airY <= 0.05) {
           const wallSideC = this.latOff < 0 ? snap.sample.leftWallDist : snap.sample.rightWallDist;
           const outsideC = Math.abs(this.latOff) > wallSideC;
-          const groundBase = outsideC
+          const underBridgeC = snap.sample.isBridge && this.pos.y < snap.sample.point.y - 1.2;
+          const groundBase = (outsideC || underBridgeC)
             ? sampleGroundY(this.circuit, this.pos.x, this.pos.z) + 0.04
             : snap.sample.point.y + Math.sin(snap.sample.banking) * this.latOff + 0.04;
-          this.pos.y = groundBase + this.hopY;
+          const driveCol = getActiveDriveSpecs(this.config);
+          const roofSupC = (driveCol.isTesla && this.invertedOnBack) ? TESLA_ROOF_SUPPORT * (1 - Math.cos(this.airPitch)) * 0.5 : 0;
+          this.groundShadowY = groundBase + this.hopY;
+          this.pos.y = this.groundShadowY + roofSupC;
         }
       }
     }
@@ -3153,6 +3490,10 @@ class SimEngine {
       tyreWearPercent: Math.round(this.tyreWear),
       tyreTempC: Math.round(this.tyreTemp),
       brakeTempC: Math.round(this.brakeTempC),
+      leftWingPercent: Math.round(this.leftWingHealth),
+      rightWingPercent: Math.round(this.rightWingHealth),
+      chassisPercent: Math.round(this.chassisHealth),
+      powerUnitPercent: Math.round(this.powerUnitHealth),
       integrityPercent: Math.round(this.integrity),
       frontWingDamage: Number(this.frontWingDamage.toFixed(2)),
       wipeoutReason: this.wipeoutReason,
@@ -3183,8 +3524,10 @@ class SimEngine {
 
 // ===== Application Bootstrap & F1 Simulator UI =====
 const app = (() => {
+  const simRoot = document.querySelector(".sim-root");
   const canvasHost = document.getElementById("canvas-host");
   const uiLayer = document.getElementById("ui-layer");
+  const mobileLayer = document.getElementById("mobile-controls-layer");
 
   // ---- Renderer, Software-WebGL Guard, Lighting, Post-Processing ----
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -3218,7 +3561,7 @@ const app = (() => {
     brake: "KeyS",
     steerLeft: "KeyA",
     steerRight: "KeyD",
-    drift: "KeyT",
+    drift: "ShiftLeft",
     ers: "Space",
     airBoost: "KeyR",
     airStabilize: "KeyV",
@@ -3247,6 +3590,36 @@ const app = (() => {
     { action: "hud", label: "Toggle Minimal HUD" }
   ];
 
+  const MOBILE_BTN_SPECS = [
+    { id: "steerLeft", label: "◀", sub: "LEFT", name: "Steer Left", kind: "steer", defaultPos: { x: 10, y: 81, scale: 1.08 }, mirrorPos: { x: 75, y: 81, scale: 1.08 } },
+    { id: "steerRight", label: "▶", sub: "RIGHT", name: "Steer Right", kind: "steer", defaultPos: { x: 25, y: 81, scale: 1.08 }, mirrorPos: { x: 90, y: 81, scale: 1.08 } },
+    { id: "throttle", label: "GAS", sub: "FWD", name: "Throttle / Frontflip", kind: "pedal-thr", defaultPos: { x: 90, y: 79, scale: 1.12 }, mirrorPos: { x: 10, y: 79, scale: 1.12 } },
+    { id: "brake", label: "BRK", sub: "REV", name: "Brake / Backflip", kind: "pedal-brk", defaultPos: { x: 76, y: 84, scale: 1.0 }, mirrorPos: { x: 24, y: 84, scale: 1.0 } },
+    { id: "drift", label: "DRIFT", sub: "HOP", name: "Drift / Hop", kind: "drift", defaultPos: { x: 89, y: 58, scale: 0.94 }, mirrorPos: { x: 11, y: 58, scale: 0.94 } },
+    { id: "ers", label: "BOOST", sub: "ERS", name: "Forward Boost (ERS)", kind: "ers", defaultPos: { x: 75, y: 63, scale: 0.94 }, mirrorPos: { x: 25, y: 63, scale: 0.94 } },
+    { id: "drs", label: "DRS", sub: "FLAP", name: "DRS Flap", kind: "drs", defaultPos: { x: 63, y: 69, scale: 0.88 }, mirrorPos: { x: 37, y: 69, scale: 0.88 } },
+    { id: "airBoost", label: "AIR", sub: "JETS", name: "Air Propulsion (Tesla)", kind: "air", defaultPos: { x: 12, y: 59, scale: 0.96 }, mirrorPos: { x: 88, y: 59, scale: 0.96 } },
+    { id: "airStabilize", label: "LEVEL", sub: "STAB", name: "Air Stabilizer (Tesla)", kind: "air", defaultPos: { x: 26, y: 63, scale: 0.9 }, mirrorPos: { x: 74, y: 63, scale: 0.9 } },
+    { id: "shiftUp", label: "G+", sub: "UP", name: "Shift Up (Manual)", kind: "gear", defaultPos: { x: 63, y: 85, scale: 0.84 }, mirrorPos: { x: 37, y: 85, scale: 0.84 } },
+    { id: "shiftDown", label: "G-", sub: "DN", name: "Shift Down (Manual)", kind: "gear", defaultPos: { x: 52, y: 85, scale: 0.84 }, mirrorPos: { x: 48, y: 85, scale: 0.84 } }
+  ];
+  const MOBILE_BTN_BY_ID = Object.fromEntries(MOBILE_BTN_SPECS.map((s) => [s.id, s]));
+  const DEFAULT_MOBILE_LAYOUT = Object.fromEntries(MOBILE_BTN_SPECS.map((s) => [s.id, { ...s.defaultPos }]));
+  const MIRROR_MOBILE_LAYOUT = Object.fromEntries(MOBILE_BTN_SPECS.map((s) => [s.id, { ...s.mirrorPos }]));
+
+  function cloneMobileLayout(src = DEFAULT_MOBILE_LAYOUT) {
+    const out = {};
+    for (const spec of MOBILE_BTN_SPECS) {
+      const p = src?.[spec.id] || spec.defaultPos;
+      out[spec.id] = {
+        x: THREE.MathUtils.clamp(Number(p.x ?? spec.defaultPos.x), 4, 96),
+        y: THREE.MathUtils.clamp(Number(p.y ?? spec.defaultPos.y), 8, 94),
+        scale: THREE.MathUtils.clamp(Number(p.scale ?? spec.defaultPos.scale), 0.7, 1.5)
+      };
+    }
+    return out;
+  }
+
   const SETTINGS_STORAGE_KEY = "apex_formula_settings_v1";
   function loadUserSettings() {
     const base = {
@@ -3255,7 +3628,15 @@ const app = (() => {
       steerSens: 1.0,
       camShake: true,
       defaultCam: "chase",
-      hudHiddenDefault: false
+      hudHiddenDefault: false,
+      driverName: "Driver 1",
+      mobile: {
+        mode: "auto",
+        globalScale: 1.0,
+        opacity: 0.86,
+        snapGrid: false,
+        layout: cloneMobileLayout(DEFAULT_MOBILE_LAYOUT)
+      }
     };
     try {
       const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
@@ -3272,6 +3653,18 @@ const app = (() => {
           if (typeof parsed.camShake === "boolean") base.camShake = parsed.camShake;
           if (["chase", "tcam", "cockpit"].includes(parsed.defaultCam)) base.defaultCam = parsed.defaultCam;
           if (typeof parsed.hudHiddenDefault === "boolean") base.hudHiddenDefault = parsed.hudHiddenDefault;
+          if (typeof parsed.driverName === "string" && parsed.driverName.trim()) {
+            base.driverName = sanitizeText(parsed.driverName, "Driver 1", 28);
+          }
+          if (parsed.mobile && typeof parsed.mobile === "object") {
+            if (["auto", "on", "off"].includes(parsed.mobile.mode)) base.mobile.mode = parsed.mobile.mode;
+            if (typeof parsed.mobile.globalScale === "number") base.mobile.globalScale = THREE.MathUtils.clamp(parsed.mobile.globalScale, 0.7, 1.45);
+            if (typeof parsed.mobile.opacity === "number") base.mobile.opacity = THREE.MathUtils.clamp(parsed.mobile.opacity, 0.35, 1.0);
+            if (typeof parsed.mobile.snapGrid === "boolean") base.mobile.snapGrid = parsed.mobile.snapGrid;
+            if (parsed.mobile.layout && typeof parsed.mobile.layout === "object") {
+              base.mobile.layout = cloneMobileLayout(parsed.mobile.layout);
+            }
+          }
         }
       }
     } catch {}
@@ -3337,6 +3730,9 @@ const app = (() => {
     hudHidden: savedSettings.hudHiddenDefault,
     playModalOpen: false,
     settingsOpen: false,
+    mobileEditorOpen: false,
+    mobileEditorFromSettings: false,
+    mobileSelectedBtn: "throttle",
     settingsTab: "keybinds",
     listeningKeyAction: null,
     codeFeedback: "",
@@ -3344,6 +3740,56 @@ const app = (() => {
     settings: savedSettings,
     config: { ...DEFAULT_CONFIG }
   };
+
+  function detectDeviceProfile() {
+    const w = window.innerWidth || document.documentElement.clientWidth || 1280;
+    const h = window.innerHeight || document.documentElement.clientHeight || 720;
+    const ua = navigator.userAgent || "";
+    const uaMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua)
+      || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1);
+    const coarsePointer = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+    const hasTouch = (navigator.maxTouchPoints || 0) > 0 || ("ontouchstart" in window);
+    const isPortrait = h > w;
+    const minDim = Math.min(w, h);
+    const isTabletLike = (uaMobile || coarsePointer || hasTouch) && minDim >= 600 && minDim <= 1050;
+    const isMobile = Boolean(uaMobile || coarsePointer || (hasTouch && minDim <= 1024));
+    const deviceLabel = isTabletLike ? "Tablet / Touch" : isMobile ? "Mobile Phone" : hasTouch ? "Touch Laptop" : "Desktop";
+    const autoScale = THREE.MathUtils.clamp(Math.min(w / 900, h / 540), 0.72, 1.18);
+    return { w, h, aspect: w / Math.max(1, h), isMobile, isTabletLike, hasTouch, isPortrait, compactW: w <= 760, compactH: h <= 480, deviceLabel, autoScale };
+  }
+
+  let deviceProfile = detectDeviceProfile();
+  function isMobileControlsActive() {
+    if (state.mobileEditorOpen) return true;
+    const mode = state.settings?.mobile?.mode || "auto";
+    if (mode === "on") return true;
+    if (mode === "off") return false;
+    return Boolean(deviceProfile.isMobile);
+  }
+  function applyResponsiveLayout() {
+    deviceProfile = detectDeviceProfile();
+    const mobileActive = isMobileControlsActive();
+    camera.aspect = deviceProfile.w / Math.max(1, deviceProfile.h);
+    camera.updateProjectionMatrix();
+    renderer.setPixelRatio(isSoft ? 1 : Math.min(window.devicePixelRatio || 1, deviceProfile.isMobile ? 1.75 : 2));
+    renderer.setSize(deviceProfile.w, deviceProfile.h);
+    post.setSize(deviceProfile.w, deviceProfile.h);
+    if (simRoot) {
+      simRoot.classList.toggle("is-mobile-device", deviceProfile.isMobile);
+      simRoot.classList.toggle("is-mobile-ui", mobileActive);
+      simRoot.classList.toggle("is-portrait", deviceProfile.isPortrait);
+      simRoot.classList.toggle("is-compact-w", deviceProfile.compactW);
+      simRoot.classList.toggle("is-compact-h", deviceProfile.compactH);
+      simRoot.style.setProperty("--m-auto-scale", deviceProfile.autoScale.toFixed(3));
+    }
+    renderMobileControls();
+    if (state.settingsOpen && state.settingsTab === "mobile") {
+      const badge = document.getElementById("mobile-device-status");
+      if (badge) {
+        badge.textContent = `Detected: ${deviceProfile.deviceLabel} · ${deviceProfile.w}×${deviceProfile.h} (${deviceProfile.isPortrait ? "Portrait" : "Landscape"})`;
+      }
+    }
+  }
 
   const COMPOUND_META = {
     supersoft: { name: "C5 SuperSoft", letter: "SS", color: "#EC4899", tagline: "Peak 1-lap grip · Fast thermal buildup · High wear" },
@@ -3360,6 +3806,58 @@ const app = (() => {
   let aiCarInstances = [];
   let finishedModalShown = false;
   let wipeoutModalShown = false;
+
+  let matchesModalOpen = false;
+  let activeMatch = null;
+  let matchUnsub = null;
+  let matchSyncTimer = 0;
+  let matchPersistedSession = false;
+  let matchFeed = [];
+  let matchStatusMsg = "";
+  let matchStatusKind = "info";
+  let matchBusy = false;
+  let matchInspectedId = null;
+  const DRIVER_ID_KEY = "apex_formula_driver_id_v1";
+  let localDriverId = "";
+  try {
+    localDriverId = localStorage.getItem(DRIVER_ID_KEY) || "";
+    if (!localDriverId) {
+      localDriverId = "drv-" + Math.random().toString(36).slice(2, 10);
+      localStorage.setItem(DRIVER_ID_KEY, localDriverId);
+    }
+  } catch {
+    localDriverId = "drv-" + Math.random().toString(36).slice(2, 10);
+  }
+
+  let driverModalOpen = false;
+  let driverAuthTab = "signin";
+  let driverBusy = false;
+  let driverStatusMsg = "";
+  let driverStatusKind = "info";
+  let driverUser = null;
+  let driverCloudProfile = null;
+  let driverStatsRecordedSession = false;
+  const DRIVER_STATS_KEY = "apex_formula_driver_stats_v1";
+
+  function loadLocalDriverStats() {
+    try {
+      const raw = localStorage.getItem(DRIVER_STATS_KEY);
+      if (raw) return normalizeDriverStatsPayload(JSON.parse(raw));
+    } catch {}
+    return normalizeDriverStatsPayload({ driverName: savedSettings.driverName });
+  }
+
+  let localDriverStats = loadLocalDriverStats();
+
+  function saveLocalDriverStats() {
+    try {
+      localStorage.setItem(DRIVER_STATS_KEY, JSON.stringify(localDriverStats));
+    } catch {}
+  }
+
+  function getActiveDriverStats() {
+    return driverUser && driverCloudProfile ? driverCloudProfile : localDriverStats;
+  }
 
   const CAM_PRESETS = {
     hero: { label: "Hero 3/4", yaw: 0.64, pitch: 0.23, dist: 6.2 },
@@ -3428,6 +3926,25 @@ const app = (() => {
   const _axX = new THREE.Vector3(1, 0, 0);
   const _axZ = new THREE.Vector3(0, 0, 1);
 
+  const _qShadowInv = new THREE.Quaternion();
+  const _qShadowYaw = new THREE.Quaternion();
+  const _vShadowOff = new THREE.Vector3();
+  function syncCarContactShadow(car, yaw, posY, groundY, airY = 0) {
+    if (!car?.shadowMesh) return;
+    const dy = (Number.isFinite(groundY) ? groundY : posY) - posY + 0.012;
+    _qShadowInv.copy(car.root.quaternion).invert();
+    _qShadowYaw.setFromAxisAngle(_axY, yaw);
+    car.shadowMesh.quaternion.copy(_qShadowInv).multiply(_qShadowYaw);
+    _vShadowOff.set(0, dy, 0).applyQuaternion(_qShadowInv);
+    car.shadowMesh.position.copy(_vShadowOff);
+    const alt = Math.max(0, airY);
+    const sc = 1 + Math.min(0.45, alt * 0.035);
+    car.shadowMesh.scale.set(sc, 1, sc);
+    if (car.shadowMat) {
+      car.shadowMat.opacity = THREE.MathUtils.clamp(0.72 * (1 - alt / 16), 0.16, 0.72);
+    }
+  }
+
   const previewDrive = {
     active: false,
     pos: new THREE.Vector3(),
@@ -3447,7 +3964,9 @@ const app = (() => {
     airPitchVel: 0,
     airFlipAccum: 0,
     airFuel: 100,
+    invertedOnBack: false,
     airJetTimer: 0,
+    groundShadowY: 0,
     latOff: 0,
     trackT: 0.992,
     pitch: 0,
@@ -3463,16 +3982,19 @@ const app = (() => {
     playerCar.root.position.copy(s.point);
     playerCar.root.position.y += 0.04;
     playerCar.root.quaternion.setFromAxisAngle(_axY, yaw0);
-    playerCar.helmetGroup.visible = true;
+    syncCarContactShadow(playerCar, yaw0, playerCar.root.position.y, playerCar.root.position.y, 0);
+    playerCar.helmetGroup.visible = !playerCar.isTesla;
     playerCar.steerWheel.rotation.z = 0;
     playerCar.flKnuckle.rotation.y = 0;
     playerCar.frKnuckle.rotation.y = 0;
     playerCar.drsFlap.rotation.x = 0;
-    playerCar.frontFlap.visible = true;
+    playerCar.frontFlap.visible = !playerCar.isTesla;
+    if (playerCar.teslaGlassMesh) playerCar.teslaGlassMesh.visible = true;
     playerCar.rearLightMat.emissiveIntensity = 0.25;
     playerCar.brakeMat.emissiveIntensity = 0;
     previewDrive.active = false;
     previewDrive.pos.copy(playerCar.root.position);
+    previewDrive.groundShadowY = playerCar.root.position.y;
     previewDrive.yaw = yaw0;
     previewDrive.speed = 0;
     previewDrive.steerInput = 0;
@@ -3489,6 +4011,7 @@ const app = (() => {
     previewDrive.airPitchVel = 0;
     previewDrive.airFlipAccum = 0;
     previewDrive.airFuel = 100;
+    previewDrive.invertedOnBack = false;
     previewDrive.airJetTimer = 0;
     previewDrive.latOff = 0;
     previewDrive.trackT = 0.992;
@@ -3504,8 +4027,52 @@ const app = (() => {
     applyCarVisualConfig(playerCar, livery, state.config.compound, getVisualSpecs(), textures);
   }
 
-  // ---- Input & Garage Orbit Controls ----
+  // ---- Input, Multi-Touch Mobile Controls & Garage Orbit ----
   const input = { thr: 0, brk: 0, stL: 0, stR: 0, ers: false, airBoost: false, airStabilize: false, drs: false, up: false, down: false, drift: false };
+  const keyInput = { thr: 0, brk: 0, stL: 0, stR: 0, ers: false, airBoost: false, airStabilize: false, drift: false };
+  const touchInput = { thr: 0, brk: 0, stL: 0, stR: 0, ers: false, airBoost: false, airStabilize: false, drift: false };
+  const activeTouchPointers = new Map();
+
+  function syncCombinedInput() {
+    input.thr = Math.max(keyInput.thr, touchInput.thr);
+    input.brk = Math.max(keyInput.brk, touchInput.brk);
+    input.stL = Math.max(keyInput.stL, touchInput.stL);
+    input.stR = Math.max(keyInput.stR, touchInput.stR);
+    input.ers = keyInput.ers || touchInput.ers;
+    input.airBoost = keyInput.airBoost || touchInput.airBoost;
+    input.airStabilize = keyInput.airStabilize || touchInput.airStabilize;
+    input.drift = keyInput.drift || touchInput.drift;
+  }
+
+  function recomputeTouchHeldInput() {
+    touchInput.thr = 0;
+    touchInput.brk = 0;
+    touchInput.stL = 0;
+    touchInput.stR = 0;
+    touchInput.ers = false;
+    touchInput.airBoost = false;
+    touchInput.airStabilize = false;
+    touchInput.drift = false;
+    const activeSet = new Set();
+    for (const act of activeTouchPointers.values()) {
+      activeSet.add(act);
+      if (act === "throttle") touchInput.thr = 1;
+      else if (act === "brake") touchInput.brk = 1;
+      else if (act === "steerLeft") touchInput.stL = 1;
+      else if (act === "steerRight") touchInput.stR = 1;
+      else if (act === "ers") touchInput.ers = true;
+      else if (act === "airBoost") touchInput.airBoost = true;
+      else if (act === "airStabilize") touchInput.airStabilize = true;
+      else if (act === "drift") touchInput.drift = true;
+    }
+    if (mobileLayer) {
+      mobileLayer.querySelectorAll(".m-btn").forEach((el) => {
+        el.classList.toggle("active", activeSet.has(el.dataset.maction));
+      });
+    }
+    syncCombinedInput();
+  }
+
   const SECONDARY_KEYS = {
     throttle: ["ArrowUp"],
     brake: ["ArrowDown"],
@@ -3523,15 +4090,304 @@ const app = (() => {
     return !Object.values(kb).includes(code);
   }
   function clearHeldInputs() {
-    input.thr = 0;
-    input.brk = 0;
-    input.stL = 0;
-    input.stR = 0;
-    input.ers = false;
-    input.airBoost = false;
-    input.airStabilize = false;
-    input.drift = false;
+    keyInput.thr = 0;
+    keyInput.brk = 0;
+    keyInput.stL = 0;
+    keyInput.stR = 0;
+    keyInput.ers = false;
+    keyInput.airBoost = false;
+    keyInput.airStabilize = false;
+    keyInput.drift = false;
+    activeTouchPointers.clear();
+    recomputeTouchHeldInput();
   }
+
+  function triggerDrivingActionPress(action) {
+    const canDrive = state.screen === "race" || (state.screen === "hub" && !state.playModalOpen && !state.settingsOpen && !state.mobileEditorOpen);
+    if (!canDrive) return false;
+    const isHubDrive = state.screen === "hub";
+    const isTesla = isTeslaRoadsterActive(state.config);
+    const activateHubPreview = () => {
+      if (!isHubDrive) return;
+      if (!previewDrive.active && playerCar) {
+        previewDrive.pos.copy(playerCar.root.position);
+        previewDrive.yaw = playerCar.root.rotation.y;
+      }
+      previewDrive.active = true;
+      orbit.auto = false;
+      audio.init();
+      audio.setVolume(state.settings.volume);
+      audio.setEvMode(isTesla);
+      audio.setMuted(state.muted);
+    };
+    if (action === "throttle" || action === "brake" || action === "steerLeft" || action === "steerRight" || action === "ers") {
+      activateHubPreview();
+      return true;
+    }
+    if ((action === "airBoost" || action === "airStabilize") && isTesla) {
+      activateHubPreview();
+      return true;
+    }
+    if (action === "drift") {
+      if (isHubDrive) {
+        activateHubPreview();
+        if (previewDrive.hopTimer <= 0) {
+          previewDrive.hopTimer = 0.22;
+          audio.driftHop();
+        }
+      }
+      return true;
+    }
+    if (action === "drs") {
+      input.drs = true;
+      if (isHubDrive) {
+        activateHubPreview();
+        previewDrive.drsOpen = !previewDrive.drsOpen;
+      }
+      return true;
+    }
+    if (action === "shiftDown") {
+      if (state.screen === "race") input.down = true;
+      return state.screen === "race";
+    }
+    if (action === "shiftUp") {
+      if (state.screen === "race") input.up = true;
+      return state.screen === "race";
+    }
+    return false;
+  }
+
+  let mobileDragState = null;
+
+  function openMobileLayoutEditor(fromSettings = false) {
+    state.mobileEditorFromSettings = fromSettings;
+    if (state.settingsOpen) {
+      state.settingsOpen = false;
+      state.listeningKeyAction = null;
+      const existing = document.getElementById("settings-modal-backdrop");
+      if (existing) existing.remove();
+    }
+    clearHeldInputs();
+    state.mobileEditorOpen = true;
+    orbit.auto = false;
+    applyResponsiveLayout();
+  }
+
+  function closeMobileLayoutEditor() {
+    state.mobileEditorOpen = false;
+    mobileDragState = null;
+    clearHeldInputs();
+    applyResponsiveLayout();
+    if (state.mobileEditorFromSettings) {
+      state.mobileEditorFromSettings = false;
+      openSettingsModal("mobile");
+    } else if (state.screen === "hub") {
+      showHub();
+    }
+  }
+
+  function getVisibleMobileButtons() {
+    if (state.mobileEditorOpen) return MOBILE_BTN_SPECS;
+    const isTesla = isTeslaRoadsterActive(state.config);
+    const isManual = state.config.gearbox === "manual";
+    return MOBILE_BTN_SPECS.filter((s) => {
+      if (s.id === "airBoost" || s.id === "airStabilize") return isTesla;
+      if (s.id === "drs") return !isTesla;
+      if (s.id === "shiftUp" || s.id === "shiftDown") return isManual;
+      return true;
+    });
+  }
+
+  function renderMobileControls() {
+    if (!mobileLayer) return;
+    mobileLayer.innerHTML = "";
+    const editor = state.mobileEditorOpen;
+    const visibleInContext = editor || (
+      isMobileControlsActive() &&
+      state.screen !== "garage" &&
+      !state.playModalOpen &&
+      !state.settingsOpen &&
+      !finishedModalShown &&
+      !wipeoutModalShown
+    );
+    mobileLayer.classList.toggle("is-editor", editor);
+    mobileLayer.classList.toggle("is-race", !editor && state.screen === "race");
+    mobileLayer.style.display = visibleInContext ? "block" : "none";
+    if (!visibleInContext) {
+      if (activeTouchPointers.size > 0) clearHeldInputs();
+      return;
+    }
+
+    if (editor) {
+      const grid = document.createElement("div");
+      grid.className = "mobile-editor-grid";
+      mobileLayer.appendChild(grid);
+    }
+
+    const mSet = state.settings.mobile;
+    const w = Math.max(240, deviceProfile.w);
+    const h = Math.max(240, deviceProfile.h);
+    const minPadX = THREE.MathUtils.clamp((34 * mSet.globalScale * deviceProfile.autoScale / w) * 100, 4, 15);
+    const minPadY = THREE.MathUtils.clamp((34 * mSet.globalScale * deviceProfile.autoScale / h) * 100, 7, 16);
+
+    const specs = getVisibleMobileButtons();
+    for (const spec of specs) {
+      const pos = mSet.layout[spec.id] || spec.defaultPos;
+      const clampedX = THREE.MathUtils.clamp(pos.x, minPadX, 100 - minPadX);
+      const clampedY = THREE.MathUtils.clamp(pos.y, minPadY, 100 - minPadY);
+      const combinedScale = mSet.globalScale * pos.scale;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `m-btn kind-${spec.kind}${editor ? " editor-mode" : ""}${editor && state.mobileSelectedBtn === spec.id ? " editor-selected" : ""}`;
+      btn.dataset.maction = spec.id;
+      btn.style.left = `${clampedX}%`;
+      btn.style.top = `${clampedY}%`;
+      btn.style.setProperty("--m-btn-scale", combinedScale.toFixed(3));
+      btn.style.opacity = editor ? "1" : String(mSet.opacity);
+      btn.innerHTML = `<span class="m-btn-main">${spec.label}</span><span class="m-btn-sub">${spec.sub}</span>`;
+
+      if (editor) {
+        btn.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          state.mobileSelectedBtn = spec.id;
+          mobileLayer.querySelectorAll(".m-btn").forEach((el) => el.classList.toggle("editor-selected", el === btn));
+          const selName = document.getElementById("medit-sel-name");
+          const selSlider = document.getElementById("medit-sel-size");
+          const selVal = document.getElementById("medit-sel-val");
+          const curScale = state.settings.mobile.layout[spec.id]?.scale ?? spec.defaultPos.scale;
+          if (selName) selName.textContent = spec.name;
+          if (selSlider) selSlider.value = String(Math.round(curScale * 100));
+          if (selVal) selVal.textContent = `${Math.round(curScale * 100)}%`;
+
+          const rect = mobileLayer.getBoundingClientRect();
+          const curXpx = (clampedX / 100) * rect.width;
+          const curYpx = (clampedY / 100) * rect.height;
+          mobileDragState = {
+            id: spec.id,
+            pointerId: e.pointerId,
+            el: btn,
+            offsetX: e.clientX - (rect.left + curXpx),
+            offsetY: e.clientY - (rect.top + curYpx)
+          };
+          try { btn.setPointerCapture(e.pointerId); } catch {}
+        });
+      } else {
+        btn.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          try { btn.setPointerCapture(e.pointerId); } catch {}
+          activeTouchPointers.set(e.pointerId, spec.id);
+          triggerDrivingActionPress(spec.id);
+          recomputeTouchHeldInput();
+        });
+        const endTouch = (e) => {
+          if (activeTouchPointers.has(e.pointerId)) {
+            activeTouchPointers.delete(e.pointerId);
+            recomputeTouchHeldInput();
+          }
+        };
+        btn.addEventListener("pointerup", endTouch);
+        btn.addEventListener("pointercancel", endTouch);
+        btn.addEventListener("lostpointercapture", endTouch);
+      }
+
+      mobileLayer.appendChild(btn);
+    }
+
+    if (editor) {
+      const selSpec = MOBILE_BTN_BY_ID[state.mobileSelectedBtn] || MOBILE_BTN_SPECS[2];
+      const selScale = mSet.layout[selSpec.id]?.scale ?? selSpec.defaultPos.scale;
+      const bar = document.createElement("div");
+      bar.className = "mobile-editor-bar";
+      bar.innerHTML = `
+        <div>
+          <div class="mobile-editor-title font-disp">MOBILE LAYOUT EDITOR</div>
+          <div class="mobile-editor-sub">Drag any button to reposition · Tap to resize <strong id="medit-sel-name" style="color:#FACC15">${selSpec.name}</strong></div>
+        </div>
+        <div class="mobile-editor-ctrls">
+          <span style="font-size:11px;color:#D4D4D8">Size</span>
+          <input type="range" min="70" max="150" step="5" value="${Math.round(selScale * 100)}" class="range-input" style="width:96px" id="medit-sel-size">
+          <span class="tabular font-mono" style="font-size:11px;min-width:34px" id="medit-sel-val">${Math.round(selScale * 100)}%</span>
+          <button class="seg-btn ${mSet.snapGrid ? "active" : ""}" id="medit-snap">Snap 5%</button>
+          <button class="btn-secondary" id="medit-mirror">Left-Hand</button>
+          <button class="btn-secondary" id="medit-reset">Reset</button>
+          <button class="btn-primary" id="medit-done">Done</button>
+        </div>`;
+      mobileLayer.appendChild(bar);
+
+      const selSlider = document.getElementById("medit-sel-size");
+      selSlider.addEventListener("input", () => {
+        const val = Number(selSlider.value) / 100;
+        const targetId = state.mobileSelectedBtn;
+        if (!state.settings.mobile.layout[targetId]) {
+          state.settings.mobile.layout[targetId] = { ...MOBILE_BTN_BY_ID[targetId].defaultPos };
+        }
+        state.settings.mobile.layout[targetId].scale = val;
+        document.getElementById("medit-sel-val").textContent = `${Math.round(val * 100)}%`;
+        const el = mobileLayer.querySelector(`.m-btn[data-maction="${targetId}"]`);
+        if (el) el.style.setProperty("--m-btn-scale", (state.settings.mobile.globalScale * val).toFixed(3));
+        saveUserSettings();
+      });
+      document.getElementById("medit-snap").addEventListener("click", () => {
+        state.settings.mobile.snapGrid = !state.settings.mobile.snapGrid;
+        saveUserSettings();
+        renderMobileControls();
+      });
+      document.getElementById("medit-mirror").addEventListener("click", () => {
+        state.settings.mobile.layout = cloneMobileLayout(MIRROR_MOBILE_LAYOUT);
+        saveUserSettings();
+        renderMobileControls();
+      });
+      document.getElementById("medit-reset").addEventListener("click", () => {
+        state.settings.mobile.layout = cloneMobileLayout(DEFAULT_MOBILE_LAYOUT);
+        saveUserSettings();
+        renderMobileControls();
+      });
+      document.getElementById("medit-done").addEventListener("click", closeMobileLayoutEditor);
+    }
+  }
+
+  window.addEventListener("pointermove", (e) => {
+    if (state.mobileEditorOpen && mobileDragState && e.pointerId === mobileDragState.pointerId) {
+      const rect = mobileLayer.getBoundingClientRect();
+      let xPct = ((e.clientX - mobileDragState.offsetX - rect.left) / Math.max(1, rect.width)) * 100;
+      let yPct = ((e.clientY - mobileDragState.offsetY - rect.top) / Math.max(1, rect.height)) * 100;
+      if (state.settings.mobile.snapGrid) {
+        xPct = Math.round(xPct / 5) * 5;
+        yPct = Math.round(yPct / 5) * 5;
+      }
+      xPct = THREE.MathUtils.clamp(xPct, 4, 96);
+      yPct = THREE.MathUtils.clamp(yPct, 8, 94);
+      const entry = state.settings.mobile.layout[mobileDragState.id] || { ...MOBILE_BTN_BY_ID[mobileDragState.id].defaultPos };
+      entry.x = Number(xPct.toFixed(1));
+      entry.y = Number(yPct.toFixed(1));
+      state.settings.mobile.layout[mobileDragState.id] = entry;
+      mobileDragState.el.style.left = `${entry.x}%`;
+      mobileDragState.el.style.top = `${entry.y}%`;
+    }
+  });
+  window.addEventListener("pointerup", (e) => {
+    if (mobileDragState && e.pointerId === mobileDragState.pointerId) {
+      mobileDragState = null;
+      saveUserSettings();
+    }
+    if (activeTouchPointers.has(e.pointerId)) {
+      activeTouchPointers.delete(e.pointerId);
+      recomputeTouchHeldInput();
+    }
+  });
+  window.addEventListener("pointercancel", (e) => {
+    if (mobileDragState && e.pointerId === mobileDragState.pointerId) {
+      mobileDragState = null;
+      saveUserSettings();
+    }
+    if (activeTouchPointers.has(e.pointerId)) {
+      activeTouchPointers.delete(e.pointerId);
+      recomputeTouchHeldInput();
+    }
+  });
+
   const keyDown = (e) => {
     if (state.settingsOpen && state.listeningKeyAction) {
       e.preventDefault();
@@ -3552,68 +4408,57 @@ const app = (() => {
     }
     const tag = e.target?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA") {
-      if (e.code === "Escape" && state.settingsOpen) closeSettingsModal();
+      if (e.code === "Escape") {
+        if (state.settingsOpen) closeSettingsModal();
+        else if (matchesModalOpen) closeMatchesModal();
+        else if (driverModalOpen) closeDriverModal();
+      }
       return;
     }
     if (e.repeat) return;
+    if (state.mobileEditorOpen) {
+      if (e.code === "Escape") closeMobileLayoutEditor();
+      return;
+    }
     if (state.settingsOpen) {
       if (e.code === "Escape") closeSettingsModal();
       return;
     }
-    const canDrive = state.screen === "race" || (state.screen === "hub" && !state.playModalOpen && !state.settingsOpen);
-    const isHubDrive = state.screen === "hub" && canDrive;
+    if (matchesModalOpen) {
+      if (e.code === "Escape") closeMatchesModal();
+      return;
+    }
+    if (driverModalOpen) {
+      if (e.code === "Escape") closeDriverModal();
+      return;
+    }
+    const canDrive = state.screen === "race" || (state.screen === "hub" && !state.playModalOpen && !state.settingsOpen && !state.mobileEditorOpen && !matchesModalOpen && !driverModalOpen);
     const isTesla = isTeslaRoadsterActive(state.config);
-    const activateHubPreview = () => {
-      if (!isHubDrive) return;
-      if (!previewDrive.active && playerCar) {
-        previewDrive.pos.copy(playerCar.root.position);
-        previewDrive.yaw = playerCar.root.rotation.y;
-      }
-      previewDrive.active = true;
-      orbit.auto = false;
-      audio.init();
-      audio.setVolume(state.settings.volume);
-      audio.setEvMode(isTesla);
-      audio.setMuted(state.muted);
-    };
-    if (matchesAction("throttle", e.code)) { input.thr = 1; if (canDrive) { e.preventDefault(); activateHubPreview(); } }
-    if (matchesAction("brake", e.code)) { input.brk = 1; if (canDrive) { e.preventDefault(); activateHubPreview(); } }
-    if (matchesAction("steerLeft", e.code)) { input.stL = 1; if (canDrive) { e.preventDefault(); activateHubPreview(); } }
-    if (matchesAction("steerRight", e.code)) { input.stR = 1; if (canDrive) { e.preventDefault(); activateHubPreview(); } }
-    if (matchesAction("ers", e.code)) { input.ers = true; if (canDrive) { e.preventDefault(); activateHubPreview(); } }
+    if (matchesAction("throttle", e.code)) { keyInput.thr = 1; syncCombinedInput(); if (triggerDrivingActionPress("throttle")) e.preventDefault(); }
+    if (matchesAction("brake", e.code)) { keyInput.brk = 1; syncCombinedInput(); if (triggerDrivingActionPress("brake")) e.preventDefault(); }
+    if (matchesAction("steerLeft", e.code)) { keyInput.stL = 1; syncCombinedInput(); if (triggerDrivingActionPress("steerLeft")) e.preventDefault(); }
+    if (matchesAction("steerRight", e.code)) { keyInput.stR = 1; syncCombinedInput(); if (triggerDrivingActionPress("steerRight")) e.preventDefault(); }
+    if (matchesAction("ers", e.code)) { keyInput.ers = true; syncCombinedInput(); if (triggerDrivingActionPress("ers")) e.preventDefault(); }
     if (matchesAction("airBoost", e.code)) {
-      input.airBoost = true;
-      if (canDrive && isTesla) { e.preventDefault(); activateHubPreview(); }
+      keyInput.airBoost = true;
+      syncCombinedInput();
+      if (triggerDrivingActionPress("airBoost") && canDrive && isTesla) e.preventDefault();
     }
     if (matchesAction("airStabilize", e.code)) {
-      input.airStabilize = true;
-      if (canDrive && isTesla) { e.preventDefault(); activateHubPreview(); }
+      keyInput.airStabilize = true;
+      syncCombinedInput();
+      if (triggerDrivingActionPress("airStabilize") && canDrive && isTesla) e.preventDefault();
     }
     if (matchesAction("drift", e.code)) {
-      input.drift = true;
-      if (canDrive) {
-        e.preventDefault();
-        if (isHubDrive) {
-          activateHubPreview();
-          if (previewDrive.hopTimer <= 0) {
-            previewDrive.hopTimer = 0.22;
-            audio.driftHop();
-          }
-        }
-      }
+      keyInput.drift = true;
+      syncCombinedInput();
+      if (triggerDrivingActionPress("drift")) e.preventDefault();
     }
     if (matchesAction("drs", e.code)) {
-      input.drs = true;
-      if (canDrive) {
-        e.preventDefault();
-        if (isHubDrive) {
-          activateHubPreview();
-          previewDrive.drsOpen = !previewDrive.drsOpen;
-        }
-      }
+      if (triggerDrivingActionPress("drs")) e.preventDefault();
     }
-    if (matchesAction("shiftDown", e.code)) { input.down = true; if (state.screen === "race") e.preventDefault(); }
-    if (matchesAction("shiftUp", e.code)) { input.up = true; if (state.screen === "race") e.preventDefault(); }
+    if (matchesAction("shiftDown", e.code)) { if (triggerDrivingActionPress("shiftDown")) e.preventDefault(); }
+    if (matchesAction("shiftUp", e.code)) { if (triggerDrivingActionPress("shiftUp")) e.preventDefault(); }
     if (matchesAction("camera", e.code) && state.screen === "race") cycleCamera();
     if (matchesAction("gearbox", e.code) && state.screen === "race") toggleGearbox();
     if (matchesAction("hud", e.code) && state.screen === "race") toggleHudVisibility();
@@ -3624,21 +4469,23 @@ const app = (() => {
     }
   };
   const keyUp = (e) => {
-    if (matchesAction("throttle", e.code)) input.thr = 0;
-    if (matchesAction("brake", e.code)) input.brk = 0;
-    if (matchesAction("steerLeft", e.code)) input.stL = 0;
-    if (matchesAction("steerRight", e.code)) input.stR = 0;
-    if (matchesAction("ers", e.code)) input.ers = false;
-    if (matchesAction("airBoost", e.code)) input.airBoost = false;
-    if (matchesAction("airStabilize", e.code)) input.airStabilize = false;
-    if (matchesAction("drift", e.code)) input.drift = false;
+    if (matchesAction("throttle", e.code)) keyInput.thr = 0;
+    if (matchesAction("brake", e.code)) keyInput.brk = 0;
+    if (matchesAction("steerLeft", e.code)) keyInput.stL = 0;
+    if (matchesAction("steerRight", e.code)) keyInput.stR = 0;
+    if (matchesAction("ers", e.code)) keyInput.ers = false;
+    if (matchesAction("airBoost", e.code)) keyInput.airBoost = false;
+    if (matchesAction("airStabilize", e.code)) keyInput.airStabilize = false;
+    if (matchesAction("drift", e.code)) keyInput.drift = false;
+    syncCombinedInput();
   };
   window.addEventListener("keydown", keyDown);
   window.addEventListener("keyup", keyUp);
   window.addEventListener("blur", clearHeldInputs);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) clearHeldInputs(); });
 
   canvasHost.addEventListener("pointerdown", (e) => {
-    if (state.screen === "race") return;
+    if (state.screen === "race" || state.mobileEditorOpen) return;
     orbit.dragging = true;
     orbit.auto = false;
     orbit.lastX = e.clientX;
@@ -3646,7 +4493,7 @@ const app = (() => {
     canvasHost.classList.add("dragging");
   });
   window.addEventListener("pointermove", (e) => {
-    if (!orbit.dragging || state.screen === "race") return;
+    if (!orbit.dragging || state.screen === "race" || state.mobileEditorOpen) return;
     const dx = e.clientX - orbit.lastX;
     const dy = e.clientY - orbit.lastY;
     orbit.lastX = e.clientX;
@@ -3659,7 +4506,7 @@ const app = (() => {
     canvasHost.classList.remove("dragging");
   });
   canvasHost.addEventListener("wheel", (e) => {
-    if (state.screen === "race") return;
+    if (state.screen === "race" || state.mobileEditorOpen) return;
     orbit.dist = THREE.MathUtils.clamp(orbit.dist + e.deltaY * 0.004, 3.6, 11.5);
   }, { passive: true });
 
@@ -3686,6 +4533,7 @@ const app = (() => {
     uiLayer.querySelectorAll("[data-gb]").forEach((b) => {
       b.classList.toggle("active", b.dataset.gb === state.config.gearbox);
     });
+    renderMobileControls();
   }
 
   function toggleHudVisibility() {
@@ -3703,9 +4551,9 @@ const app = (() => {
       state.codeFeedbackKind = "err";
       return false;
     }
-    if (code === "TESLA") {
+    if (code === "TESLA" || code === "MODELY") {
       state.config.specialCar = "tesla-roadster";
-      state.codeFeedback = "Unlocked: Tesla Roadster (F1 Adapted) · 1,340 HP Tri-Motor EV active! Opening Customize resets to standard F1.";
+      state.codeFeedback = "Unlocked: White Tesla Model Y (SpaceX) · 1,340 HP Tri-Motor EV active! Opening Customize resets to standard F1.";
       state.codeFeedbackKind = "ok";
       audio.setEvMode(true);
       applyPlayerVisuals();
@@ -3720,6 +4568,7 @@ const app = (() => {
         if (markEl) markEl.textContent = "EV-F1";
         showHub();
       }
+      renderMobileControls();
       return true;
     }
     state.codeFeedback = `Unknown code "${code}".`;
@@ -3732,6 +4581,7 @@ const app = (() => {
     state.settingsTab = tab;
     state.listeningKeyAction = null;
     clearHeldInputs();
+    renderMobileControls();
     renderSettingsOverlay();
   }
 
@@ -3742,6 +4592,7 @@ const app = (() => {
     if (existing) existing.remove();
     updateDockKeyHints();
     if (state.screen === "hub") showHub();
+    else renderMobileControls();
   }
 
   function renderSettingsOverlay() {
@@ -3756,6 +4607,7 @@ const app = (() => {
     const isTesla = isTeslaRoadsterActive(state.config);
     let bodyHtml = "";
     if (state.settingsTab === "keybinds") {
+      const mMode = state.settings.mobile.mode;
       bodyHtml = `
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px">
           <div style="font-size:12px;color:#9CA3AF">Click any control button, then press a key to bind. Press Esc to cancel.</div>
@@ -3770,6 +4622,17 @@ const app = (() => {
               <button class="kb-btn ${listening ? "listening" : ""}" data-kb-action="${action}">${keyStr}</button>
             </div>`;
           }).join("")}
+        </div>
+        <div class="setting-row" style="margin-top:14px">
+          <div>
+            <div class="setting-label">Force Controls:</div>
+            <div class="setting-sub">${mMode === "on" ? "Forced: Mobile touch controls enabled" : mMode === "off" ? "Forced: PC keyboard controls only" : `Auto (${deviceProfile.isMobile ? "Mobile" : "PC"} detected)`}</div>
+          </div>
+          <div class="setting-ctrl seg-group">
+            <button class="seg-btn ${mMode === "on" ? "active" : ""}" data-force-ctrl="on">Mobile</button>
+            <button class="seg-btn ${mMode === "off" ? "active" : ""}" data-force-ctrl="off">PC</button>
+            ${mMode !== "auto" ? `<button class="seg-btn" data-force-ctrl="auto">Auto</button>` : ""}
+          </div>
         </div>`;
     } else if (state.settingsTab === "driving") {
       bodyHtml = `
@@ -3837,6 +4700,62 @@ const app = (() => {
             </div>
           </div>
         </div>`;
+    } else if (state.settingsTab === "mobile") {
+      const m = state.settings.mobile;
+      bodyHtml = `
+        <div class="settings-stack">
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">On-Screen Touch Controls</div>
+              <div class="setting-sub">Auto checks your device screen, pointer &amp; touch hardware automatically</div>
+              <div style="margin-top:6px"><span class="device-pill" id="mobile-device-status">Detected: ${deviceProfile.deviceLabel} · ${deviceProfile.w}×${deviceProfile.h} (${deviceProfile.isPortrait ? "Portrait" : "Landscape"})</span></div>
+            </div>
+            <div class="setting-ctrl seg-group">
+              <button class="seg-btn ${m.mode === "auto" ? "active" : ""}" data-mob-mode="auto">Auto</button>
+              <button class="seg-btn ${m.mode === "on" ? "active" : ""}" data-mob-mode="on">Always On</button>
+              <button class="seg-btn ${m.mode === "off" ? "active" : ""}" data-mob-mode="off">Off</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Customize Button Positions &amp; Individual Sizes</div>
+              <div class="setting-sub">Drag steer, pedals, boost, drift, air jet, and gear buttons anywhere on screen</div>
+            </div>
+            <div class="setting-ctrl">
+              <button class="btn-primary" id="btn-open-mobile-editor">Customize Layout</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Global Button Size</div>
+              <div class="setting-sub">Master scale multiplier on top of responsive screen sizing (${Math.round(m.globalScale * 100)}%)</div>
+            </div>
+            <div class="setting-ctrl">
+              <input type="range" min="70" max="145" step="5" value="${Math.round(m.globalScale * 100)}" class="range-input" id="mob-scale">
+              <span class="tabular font-mono" style="min-width:42px;text-align:right;font-size:12px" id="mob-scale-val">${Math.round(m.globalScale * 100)}%</span>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Button Opacity</div>
+              <div class="setting-sub">Adjust touch control transparency over track visuals</div>
+            </div>
+            <div class="setting-ctrl">
+              <input type="range" min="35" max="100" step="5" value="${Math.round(m.opacity * 100)}" class="range-input" id="mob-opacity">
+              <span class="tabular font-mono" style="min-width:42px;text-align:right;font-size:12px" id="mob-opacity-val">${Math.round(m.opacity * 100)}%</span>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Control Presets</div>
+              <div class="setting-sub">Quickly swap steering &amp; pedals or restore factory mobile positions</div>
+            </div>
+            <div class="setting-ctrl">
+              <button class="btn-secondary" id="btn-mob-mirror">Left-Handed Swap</button>
+              <button class="btn-secondary" id="btn-mob-reset">Reset Default</button>
+            </div>
+          </div>
+        </div>`;
     } else {
       bodyHtml = `
         <div class="code-box">
@@ -3845,14 +4764,14 @@ const app = (() => {
               <div class="setting-label">Codes</div>
               <div class="setting-sub">Enter special vehicle &amp; paddock codes below. Opening Customize resets special vehicles back to your standard F1 car.</div>
             </div>
-            ${isTesla ? `<span class="timing-badge font-disp" style="background:#C8102E">TESLA ROADSTER ACTIVE</span>` : ""}
+            ${isTesla ? `<span class="timing-badge font-disp" style="background:#F8FAFC;color:#0F172A">TESLA MODEL Y ACTIVE</span>` : ""}
           </div>
           <div class="code-row">
             <input type="text" class="code-input" id="input-promo-code" placeholder="Enter code" maxlength="24" autocomplete="off">
             <button class="btn-primary" id="btn-redeem-code">Redeem Code</button>
           </div>
           <div class="code-feedback ${state.codeFeedbackKind}" id="code-feedback">
-            ${state.codeFeedback || (isTesla ? "Tesla Roadster (F1 Adapted) is currently active on track & showroom." : "Enter a code and click Redeem Code.")}
+            ${state.codeFeedback || (isTesla ? "White Tesla Model Y (SpaceX) is currently active on track & showroom." : "Enter a code and click Redeem Code.")}
           </div>
         </div>`;
     }
@@ -3862,13 +4781,14 @@ const app = (() => {
         <div class="modal-header">
           <div>
             <h2 class="modal-title font-disp">SETTINGS</h2>
-            <div style="font-size:12px;color:#9CA3AF;margin-top:2px">Configure keybinds, audio, driving assists, and vehicle codes</div>
+            <div style="font-size:12px;color:#9CA3AF;margin-top:2px">Configure keybinds, audio, driving assists, mobile controls, and vehicle codes</div>
           </div>
           <button class="btn-secondary" id="btn-close-settings">${state.screen === "race" ? "Resume Race" : "Close"}</button>
         </div>
         <div class="settings-tabs">
           <button class="settings-tab ${state.settingsTab === "keybinds" ? "active" : ""}" data-stab="keybinds">Keybinds</button>
           <button class="settings-tab ${state.settingsTab === "driving" ? "active" : ""}" data-stab="driving">Audio &amp; Driving</button>
+          <button class="settings-tab ${state.settingsTab === "mobile" ? "active" : ""}" data-stab="mobile">Mobile</button>
           <button class="settings-tab ${state.settingsTab === "codes" ? "active" : ""}" data-stab="codes">Codes</button>
         </div>
         ${bodyHtml}
@@ -3898,6 +4818,15 @@ const app = (() => {
       modal.querySelectorAll("[data-kb-action]").forEach((btn) => {
         btn.addEventListener("click", () => {
           state.listeningKeyAction = state.listeningKeyAction === btn.dataset.kbAction ? null : btn.dataset.kbAction;
+          renderSettingsOverlay();
+        });
+      });
+      modal.querySelectorAll("[data-force-ctrl]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.settings.mobile.mode = btn.dataset.forceCtrl;
+          state.listeningKeyAction = null;
+          saveUserSettings();
+          applyResponsiveLayout();
           renderSettingsOverlay();
         });
       });
@@ -3937,6 +4866,7 @@ const app = (() => {
           state.config.gearbox = btn.dataset.setGb;
           if (sim) sim.updateConfigInPlace(state.config);
           uiLayer.querySelectorAll("[data-gb]").forEach((b) => b.classList.toggle("active", b.dataset.gb === state.config.gearbox));
+          renderMobileControls();
           renderSettingsOverlay();
         });
       });
@@ -3957,6 +4887,44 @@ const app = (() => {
           renderSettingsOverlay();
         });
       });
+    } else if (state.settingsTab === "mobile") {
+      modal.querySelectorAll("[data-mob-mode]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.settings.mobile.mode = btn.dataset.mobMode;
+          saveUserSettings();
+          applyResponsiveLayout();
+          renderSettingsOverlay();
+        });
+      });
+      document.getElementById("btn-open-mobile-editor").addEventListener("click", () => {
+        openMobileLayoutEditor(true);
+      });
+      const mScaleSlider = document.getElementById("mob-scale");
+      mScaleSlider.addEventListener("input", () => {
+        const s = Number(mScaleSlider.value) / 100;
+        state.settings.mobile.globalScale = s;
+        document.getElementById("mob-scale-val").textContent = `${Math.round(s * 100)}%`;
+        saveUserSettings();
+      });
+      const mOpSlider = document.getElementById("mob-opacity");
+      mOpSlider.addEventListener("input", () => {
+        const op = Number(mOpSlider.value) / 100;
+        state.settings.mobile.opacity = op;
+        document.getElementById("mob-opacity-val").textContent = `${Math.round(op * 100)}%`;
+        saveUserSettings();
+      });
+      document.getElementById("btn-mob-mirror").addEventListener("click", () => {
+        state.settings.mobile.layout = cloneMobileLayout(MIRROR_MOBILE_LAYOUT);
+        saveUserSettings();
+        renderSettingsOverlay();
+      });
+      document.getElementById("btn-mob-reset").addEventListener("click", () => {
+        state.settings.mobile.layout = cloneMobileLayout(DEFAULT_MOBILE_LAYOUT);
+        state.settings.mobile.globalScale = 1.0;
+        state.settings.mobile.opacity = 0.86;
+        saveUserSettings();
+        renderSettingsOverlay();
+      });
     } else {
       const inp = document.getElementById("input-promo-code");
       const redeem = () => {
@@ -3971,6 +4939,848 @@ const app = (() => {
         }
       });
       setTimeout(() => inp.focus(), 10);
+    }
+  }
+
+  function buildDriverMatchEntry(s = null, statusOverride = null) {
+    const isTesla = isTeslaRoadsterActive(state.config);
+    const livery = isTesla
+      ? TESLA_ROADSTER_SPEC
+      : (F1_LIVERIES.find((l) => l.id === state.config.liveryId) || F1_LIVERIES[0]);
+    const cleanName = sanitizeText(state.settings.driverName, "Driver 1", 28);
+    const shortCode = (cleanName.replace(/[^A-Za-z0-9]/g, "").slice(0, 3) || livery.driverCode || "DRV").toUpperCase();
+    const resolvedStatus = statusOverride || (s
+      ? (s.phase === "finished" ? "finished" : s.phase === "wipedout" ? "dnf" : "racing")
+      : "waiting");
+    return {
+      driverId: localDriverId,
+      driverName: cleanName,
+      driverCode: shortCode,
+      teamColor: isTesla ? "#E2E8F0" : livery.primaryColor,
+      carLabel: isTesla ? "Tesla Model Y (SpaceX)" : `${livery.teamName} F1`,
+      isHost: Boolean(activeMatch && Array.isArray(activeMatch.participants) && activeMatch.participants.some((p) => p.driverId === localDriverId && p.isHost)),
+      lap: s ? s.lap : 1,
+      position: s ? (s.finishPosition ?? s.position ?? 1) : 1,
+      progress: s ? Number((s.lap - 1 + (s.trackProgress ?? 0)).toFixed(3)) : 0,
+      bestLapMs: s?.bestLapMs || null,
+      status: resolvedStatus,
+      health: s
+        ? {
+            leftWing: s.leftWingPercent ?? 100,
+            rightWing: s.rightWingPercent ?? 100,
+            chassis: s.chassisPercent ?? 100,
+            powerUnit: s.powerUnitPercent ?? 100
+          }
+        : { leftWing: 100, rightWing: 100, chassis: 100, powerUnit: 100 }
+    };
+  }
+
+  function clearActiveMatchSubscription() {
+    if (typeof matchUnsub === "function") {
+      try { matchUnsub(); } catch {}
+    }
+    matchUnsub = null;
+  }
+
+  function attachActiveMatch(matchRow) {
+    clearActiveMatchSubscription();
+    activeMatch = matchRow || null;
+    if (!activeMatch?.id) return;
+    matchUnsub = subscribeToApexMatch(activeMatch.id, (updated) => {
+      if (!updated || !activeMatch || updated.id !== activeMatch.id) return;
+      activeMatch = updated;
+      const idx = matchFeed.findIndex((m) => m.id === updated.id);
+      if (idx >= 0) matchFeed[idx] = updated;
+      if (matchesModalOpen) renderMatchesOverlay();
+      else if (state.screen === "hub" && !state.playModalOpen && !state.settingsOpen) showHub();
+    });
+  }
+
+  async function refreshMatchesList() {
+    if (!isSupabaseConfigured()) {
+      matchFeed = [];
+      matchStatusMsg = "Supabase env vars not set yet — set VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY and run the SQL table script.";
+      matchStatusKind = "info";
+      if (matchesModalOpen) renderMatchesOverlay();
+      return;
+    }
+    matchBusy = true;
+    if (matchesModalOpen) renderMatchesOverlay();
+    try {
+      const { data, error } = await listApexMatches(20);
+      if (error) {
+        matchStatusMsg = error.message || "Unable to query apex_matches.";
+        matchStatusKind = "err";
+      } else {
+        matchFeed = Array.isArray(data) ? data : [];
+        if (activeMatch) {
+          const fresh = matchFeed.find((m) => m.id === activeMatch.id);
+          if (fresh) activeMatch = fresh;
+        }
+        if (!matchStatusMsg || matchStatusKind === "err") {
+          matchStatusMsg = `Loaded ${matchFeed.length} match${matchFeed.length === 1 ? "" : "es"} from public.apex_matches.`;
+          matchStatusKind = "ok";
+        }
+      }
+    } catch (err) {
+      matchStatusMsg = err?.message || "Failed to connect to Supabase.";
+      matchStatusKind = "err";
+    } finally {
+      matchBusy = false;
+      if (matchesModalOpen) renderMatchesOverlay();
+    }
+  }
+
+  function openMatchesModal() {
+    matchesModalOpen = true;
+    clearHeldInputs();
+    renderMobileControls();
+    renderMatchesOverlay();
+    refreshMatchesList();
+  }
+
+  function closeMatchesModal() {
+    matchesModalOpen = false;
+    const existing = document.getElementById("matches-modal-backdrop");
+    if (existing) existing.remove();
+    if (state.screen === "hub") showHub();
+    else renderMobileControls();
+  }
+
+  async function persistFinishedMatchToDb(s) {
+    if (matchPersistedSession || !isSupabaseConfigured() || !s) return;
+    matchPersistedSession = true;
+    const standings = Array.isArray(s.standings) ? s.standings : [];
+    const leader = standings[0];
+    const cleanDriver = sanitizeText(state.settings.driverName, "Driver 1", 28);
+    const winnerName = leader
+      ? (leader.isPlayer ? cleanDriver : sanitizeText(leader.driverCode, "AI", 20))
+      : cleanDriver;
+    const serializedResults = standings.slice(0, 12).map((r) => ({
+      position: r.position,
+      driverCode: sanitizeText(r.driverCode, "DRV", 12),
+      isPlayer: Boolean(r.isPlayer),
+      gapSeconds: Number((r.gapSeconds || 0).toFixed(2)),
+      bestLapMs: r.bestLapMs || null,
+      wipedOut: Boolean(r.wipedOut),
+      health: r.isPlayer
+        ? {
+            leftWing: s.leftWingPercent ?? 100,
+            rightWing: s.rightWingPercent ?? 100,
+            chassis: s.chassisPercent ?? 100,
+            powerUnit: s.powerUnitPercent ?? 100
+          }
+        : undefined
+    }));
+    const driverPatch = buildDriverMatchEntry(s, s.phase === "wipedout" ? "dnf" : "finished");
+    try {
+      const { data, error } = await recordApexMatchResult({
+        matchId: activeMatch?.id || null,
+        hostName: activeMatch?.host_name || cleanDriver,
+        circuitId: state.circuitId,
+        sessionMode: state.config.sessionMode,
+        totalLaps: state.config.totalLaps,
+        driverPatch,
+        winnerName,
+        bestLapMs: s.bestLapMs || null,
+        results: serializedResults
+      });
+      if (!error && data) {
+        if (activeMatch && activeMatch.id === data.id) activeMatch = data;
+        matchStatusMsg = `Saved result to apex_matches (${data.room_code}).`;
+        matchStatusKind = "ok";
+      }
+    } catch {}
+  }
+
+  function renderMatchesOverlay() {
+    const existing = document.getElementById("matches-modal-backdrop");
+    if (existing) existing.remove();
+    if (!matchesModalOpen) return;
+
+    const modal = document.createElement("div");
+    modal.className = "modal-backdrop";
+    modal.id = "matches-modal-backdrop";
+
+    const configured = isSupabaseConfigured();
+    const safeDriverName = escapeHtml(state.settings.driverName || "Driver 1");
+    const circuit = getCircuitData(state.circuitId);
+
+    const connBadge = configured
+      ? `<span class="device-pill" style="border-color:rgba(34,197,94,0.45);color:#86EFAC;background:rgba(34,197,94,0.12)">Supabase Connected · apex_matches</span>`
+      : `<span class="device-pill" style="border-color:rgba(245,158,11,0.45);color:#FCD34D;background:rgba(245,158,11,0.12)">Supabase Env Vars Not Set Yet</span>`;
+
+    let bodyHtml = "";
+    if (activeMatch) {
+      const m = activeMatch;
+      const parts = Array.isArray(m.participants) ? m.participants : [];
+      const mCircuit = CIRCUIT_METAS[m.circuit_id]?.name || m.circuit_id;
+      const mMode = m.session_mode === "timetrial" ? "Time Trial" : "Grand Prix";
+      const rowsHtml = parts.length
+        ? parts.map((p) => {
+            const hp = p.health || { leftWing: 100, rightWing: 100, chassis: 100, powerUnit: 100 };
+            const isSelf = p.driverId === localDriverId;
+            return `<tr style="${isSelf ? "color:#FFF;background:rgba(255,255,255,0.06)" : ""}">
+              <td><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${/^#[0-9A-Fa-f]{6}$/.test(p.teamColor || "") ? p.teamColor : "#E10600"};margin-right:6px"></span>${escapeHtml(p.driverName)}${p.isHost ? ' <span class="timing-badge" style="font-size:8px">HOST</span>' : ""}</td>
+              <td>${escapeHtml(p.carLabel || "F1 Chassis")}</td>
+              <td class="tabular font-mono">P${Number(p.position) || 1} · L${Number(p.lap) || 1}</td>
+              <td class="tabular font-mono" style="font-size:10px">LW ${Math.round(hp.leftWing ?? 100)}% · RW ${Math.round(hp.rightWing ?? 100)}% · CH ${Math.round(hp.chassis ?? 100)}% · PU ${Math.round(hp.powerUnit ?? 100)}%</td>
+              <td><span class="match-badge ${["waiting", "racing", "finished"].includes(p.status) ? p.status === "waiting" ? "lobby" : p.status : "cancelled"}">${escapeHtml(p.status || "waiting")}</span></td>
+            </tr>`;
+          }).join("")
+        : `<tr><td colspan="5" style="color:#9CA3AF">No drivers joined yet.</td></tr>`;
+
+      bodyHtml = `
+        <div class="settings-stack">
+          <div class="setting-row">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="font-disp" style="font-size:18px;font-weight:700;color:#FFF">ROOM ${escapeHtml(m.room_code)}</span>
+                <span class="match-badge ${["lobby", "running", "finished", "cancelled"].includes(m.status) ? m.status : "lobby"}">${escapeHtml(m.status)}</span>
+              </div>
+              <div class="setting-sub">Host: ${escapeHtml(m.host_name)} · ${escapeHtml(mCircuit)} · ${mMode} (${Number(m.total_laps) || 5} Laps)</div>
+            </div>
+            <div class="setting-ctrl">
+              <button class="btn-secondary" id="btn-match-refresh" ${matchBusy ? "disabled" : ""}>Refresh</button>
+              <button class="btn-secondary" id="btn-match-leave">Leave Room</button>
+              <button class="btn-primary" id="btn-match-launch" ${matchBusy ? "disabled" : ""}>${m.status === "running" ? "Enter Live Grid ▶" : "Start Match Grid ▶"}</button>
+            </div>
+          </div>
+          <div style="overflow-x:auto">
+            <table class="standings">
+              <thead><tr><th>Driver</th><th>Car</th><th>Pos / Lap</th><th>4-Part Integrity</th><th>Status</th></tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+        </div>`;
+    } else {
+      const inspected = matchInspectedId ? matchFeed.find((x) => x.id === matchInspectedId) : null;
+      const listHtml = matchFeed.length
+        ? matchFeed.map((m) => {
+            const cName = CIRCUIT_METAS[m.circuit_id]?.name || m.circuit_id;
+            const pCount = Array.isArray(m.participants) ? m.participants.length : 0;
+            const canJoin = configured && (m.status === "lobby" || m.status === "running");
+            return `<tr>
+              <td class="font-mono" style="font-weight:700;color:#FFF">${escapeHtml(m.room_code)}</td>
+              <td>${escapeHtml(m.host_name)}</td>
+              <td>${escapeHtml(cName)} · ${Number(m.total_laps) || 5}L</td>
+              <td><span class="match-badge ${["lobby", "running", "finished", "cancelled"].includes(m.status) ? m.status : "lobby"}">${escapeHtml(m.status)}</span></td>
+              <td class="tabular">${pCount}</td>
+              <td>${m.winner_name ? escapeHtml(m.winner_name) : (m.best_lap_ms ? formatMs(m.best_lap_ms) : "—")}</td>
+              <td style="text-align:right">
+                ${canJoin ? `<button class="btn-primary" style="padding:4px 8px;font-size:10px" data-join-code="${escapeHtml(m.room_code)}">Join</button>` : `<button class="btn-secondary" style="padding:4px 8px;font-size:10px" data-inspect-id="${escapeHtml(m.id)}">Results</button>`}
+              </td>
+            </tr>`;
+          }).join("")
+        : `<tr><td colspan="7" style="color:#9CA3AF">${configured ? "No matches in apex_matches yet. Host one above!" : "Configure VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY and run the apex_matches SQL table script."}</td></tr>`;
+
+      const inspectHtml = inspected ? (() => {
+        const res = Array.isArray(inspected.results) ? inspected.results : [];
+        return `<div class="opt-card" style="cursor:default;margin-top:8px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong class="font-disp">MATCH ${escapeHtml(inspected.room_code)} RESULTS · WINNER: ${escapeHtml(inspected.winner_name || "—")}</strong>
+            <button class="btn-ghost" id="btn-close-inspect">Hide</button>
+          </div>
+          <table class="standings" style="margin-top:8px">
+            <thead><tr><th>Pos</th><th>Driver</th><th>Gap</th><th>Best Lap</th><th>Status</th></tr></thead>
+            <tbody>${res.length ? res.map((r) => `<tr>
+              <td class="tabular">${Number(r.position) || 1}</td>
+              <td>${escapeHtml(r.driverCode || "DRV")}</td>
+              <td class="tabular font-mono">${r.position === 1 ? "LEADER" : "+" + Number(r.gapSeconds || 0).toFixed(1) + "s"}</td>
+              <td class="tabular font-mono">${formatMs(r.bestLapMs)}</td>
+              <td>${r.wipedOut ? '<span class="dnf-pill">DNF</span>' : "Classified"}</td>
+            </tr>`).join("") : `<tr><td colspan="5" style="color:#9CA3AF">No saved classification rows.</td></tr>`}</tbody>
+          </table>
+        </div>`;
+      })() : "";
+
+      bodyHtml = `
+        <div class="settings-stack">
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Host New Match</div>
+              <div class="setting-sub">Uses current setup: ${escapeHtml(circuit.meta.name)} · ${state.config.sessionMode === "timetrial" ? "Time Trial" : "Grand Prix"} (${state.config.totalLaps} Laps)</div>
+            </div>
+            <div class="setting-ctrl">
+              <button class="btn-secondary" id="btn-match-refresh" ${matchBusy ? "disabled" : ""}>Refresh</button>
+              <button class="btn-primary" id="btn-match-host" ${!configured || matchBusy ? "disabled" : ""}>Host Match</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">Join by Room Code</div>
+              <div class="setting-sub">Enter an active 6-character code from public.apex_matches</div>
+            </div>
+            <div class="setting-ctrl" style="min-width:250px">
+              <input type="text" class="code-input" id="input-room-code" placeholder="ROOM CODE" maxlength="12" autocomplete="off" style="max-width:140px;font-size:12px">
+              <button class="btn-primary" id="btn-match-join" ${!configured || matchBusy ? "disabled" : ""}>Join</button>
+            </div>
+          </div>
+          <div style="overflow-x:auto">
+            <table class="standings">
+              <thead><tr><th>Room</th><th>Host</th><th>Circuit</th><th>Status</th><th>Drivers</th><th>Winner / Best</th><th></th></tr></thead>
+              <tbody>${listHtml}</tbody>
+            </table>
+          </div>
+          ${inspectHtml}
+        </div>`;
+    }
+
+    modal.innerHTML = `
+      <div class="modal-card" style="max-width:780px">
+        <div class="modal-header">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h2 class="modal-title font-disp">MATCHES &amp; LOBBIES</h2>
+              ${connBadge}
+            </div>
+            <div style="font-size:12px;color:#9CA3AF;margin-top:2px">Shared Supabase table <span class="font-mono">public.apex_matches</span> · Live Realtime lobby &amp; race telemetry</div>
+          </div>
+          <button class="btn-secondary" id="btn-close-matches">Close</button>
+        </div>
+        <div class="setting-row" style="margin-top:12px">
+          <div>
+            <div class="setting-label">Driver Callsign</div>
+            <div class="setting-sub">Shown in lobbies and saved match results</div>
+          </div>
+          <div class="setting-ctrl" style="min-width:240px">
+            <input type="text" class="code-input" id="input-driver-name" value="${safeDriverName}" maxlength="28" autocomplete="off" style="font-size:12px">
+            <button class="btn-secondary" id="btn-save-driver">Save</button>
+          </div>
+        </div>
+        ${bodyHtml}
+        <div class="code-feedback ${matchStatusKind}">${escapeHtml(matchStatusMsg || (configured ? "Ready to host, join, or record matches." : "Set VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY and run the SQL table script."))}</div>
+      </div>`;
+
+    uiLayer.appendChild(modal);
+
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) closeMatchesModal();
+    });
+    document.getElementById("btn-close-matches").addEventListener("click", closeMatchesModal);
+
+    const driverInp = document.getElementById("input-driver-name");
+    const saveDriver = () => {
+      state.settings.driverName = sanitizeText(driverInp.value, "Driver 1", 28);
+      saveUserSettings();
+      driverInp.value = state.settings.driverName;
+      matchStatusMsg = `Driver callsign saved: ${state.settings.driverName}`;
+      matchStatusKind = "ok";
+      renderMatchesOverlay();
+    };
+    document.getElementById("btn-save-driver").addEventListener("click", saveDriver);
+    driverInp.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); saveDriver(); }
+    });
+
+    const refBtn = document.getElementById("btn-match-refresh");
+    if (refBtn) refBtn.addEventListener("click", refreshMatchesList);
+
+    if (activeMatch) {
+      document.getElementById("btn-match-leave").addEventListener("click", () => {
+        clearActiveMatchSubscription();
+        activeMatch = null;
+        matchStatusMsg = "Left match lobby.";
+        matchStatusKind = "info";
+        refreshMatchesList();
+      });
+      document.getElementById("btn-match-launch").addEventListener("click", async () => {
+        if (!activeMatch) return;
+        matchBusy = true;
+        renderMatchesOverlay();
+        try {
+          if (isSupabaseConfigured()) {
+            const { data, error } = await launchApexMatch(activeMatch.id, buildDriverMatchEntry(null, "racing"));
+            if (error) {
+              matchStatusMsg = error.message || "Failed to launch match.";
+              matchStatusKind = "err";
+              matchBusy = false;
+              renderMatchesOverlay();
+              return;
+            }
+            if (data) activeMatch = data;
+          }
+          if (activeMatch.circuit_id && CIRCUIT_METAS[activeMatch.circuit_id]) {
+            state.circuitId = activeMatch.circuit_id;
+          }
+          if (activeMatch.session_mode === "race" || activeMatch.session_mode === "timetrial") {
+            state.config.sessionMode = activeMatch.session_mode;
+          }
+          if (Number(activeMatch.total_laps) >= 1) {
+            state.config.totalLaps = Number(activeMatch.total_laps);
+          }
+          matchBusy = false;
+          closeMatchesModal();
+          startSession();
+        } catch (err) {
+          matchStatusMsg = err?.message || "Failed to start match.";
+          matchStatusKind = "err";
+          matchBusy = false;
+          renderMatchesOverlay();
+        }
+      });
+    } else {
+      const hostBtn = document.getElementById("btn-match-host");
+      if (hostBtn) {
+        hostBtn.addEventListener("click", async () => {
+          state.settings.driverName = sanitizeText(driverInp.value, "Driver 1", 28);
+          saveUserSettings();
+          matchBusy = true;
+          renderMatchesOverlay();
+          try {
+            const { data, error } = await createApexMatch({
+              hostName: state.settings.driverName,
+              circuitId: state.circuitId,
+              sessionMode: state.config.sessionMode,
+              totalLaps: state.config.totalLaps,
+              driver: buildDriverMatchEntry(null, "waiting"),
+              initialStatus: "lobby"
+            });
+            if (error) {
+              matchStatusMsg = error.message || "Unable to create match.";
+              matchStatusKind = "err";
+            } else if (data) {
+              attachActiveMatch(data);
+              matchStatusMsg = `Hosted room ${data.room_code}. Share the code or press Start Match Grid ▶.`;
+              matchStatusKind = "ok";
+            }
+          } finally {
+            matchBusy = false;
+            renderMatchesOverlay();
+          }
+        });
+      }
+
+      const joinInp = document.getElementById("input-room-code");
+      const doJoin = async (rawCode) => {
+        const clean = sanitizeRoomCode(rawCode);
+        if (clean.length < 4) {
+          matchStatusMsg = "Enter a valid room code (4-12 characters).";
+          matchStatusKind = "err";
+          renderMatchesOverlay();
+          return;
+        }
+        state.settings.driverName = sanitizeText(driverInp.value, "Driver 1", 28);
+        saveUserSettings();
+        matchBusy = true;
+        renderMatchesOverlay();
+        try {
+          const { data, error } = await joinApexMatch(clean, buildDriverMatchEntry(null, "waiting"));
+          if (error) {
+            matchStatusMsg = error.message || "Unable to join match.";
+            matchStatusKind = "err";
+          } else if (data) {
+            attachActiveMatch(data);
+            matchStatusMsg = `Joined room ${data.room_code} (${CIRCUIT_METAS[data.circuit_id]?.name || data.circuit_id}).`;
+            matchStatusKind = "ok";
+          }
+        } finally {
+          matchBusy = false;
+          renderMatchesOverlay();
+        }
+      };
+
+      const joinBtn = document.getElementById("btn-match-join");
+      if (joinBtn && joinInp) {
+        joinBtn.addEventListener("click", () => doJoin(joinInp.value));
+        joinInp.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") { ev.preventDefault(); doJoin(joinInp.value); }
+        });
+      }
+
+      modal.querySelectorAll("[data-join-code]").forEach((btn) => {
+        btn.addEventListener("click", () => doJoin(btn.dataset.joinCode));
+      });
+      modal.querySelectorAll("[data-inspect-id]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          matchInspectedId = btn.dataset.inspectId;
+          renderMatchesOverlay();
+        });
+      });
+      const closeInsp = document.getElementById("btn-close-inspect");
+      if (closeInsp) {
+        closeInsp.addEventListener("click", () => {
+          matchInspectedId = null;
+          renderMatchesOverlay();
+        });
+      }
+    }
+  }
+
+  async function refreshDriverSession() {
+    if (!isSupabaseConfigured()) return;
+    try {
+      const { user, profile, error } = await getCurrentDriverSession();
+      if (!error && user) {
+        driverUser = user;
+        driverCloudProfile = profile || normalizeDriverStatsPayload({ driverName: state.settings.driverName });
+        if (driverCloudProfile.driverName) {
+          state.settings.driverName = driverCloudProfile.driverName;
+          saveUserSettings();
+        }
+      } else if (!user) {
+        driverUser = null;
+        driverCloudProfile = null;
+      }
+      if (driverModalOpen) renderDriverOverlay();
+      else if (state.screen === "hub" && !state.playModalOpen && !state.settingsOpen && !matchesModalOpen) showHub();
+    } catch {}
+  }
+
+  function openDriverModal() {
+    driverModalOpen = true;
+    clearHeldInputs();
+    renderMobileControls();
+    renderDriverOverlay();
+    refreshDriverSession();
+  }
+
+  function closeDriverModal() {
+    driverModalOpen = false;
+    const existing = document.getElementById("driver-modal-backdrop");
+    if (existing) existing.remove();
+    if (state.screen === "hub") showHub();
+    else renderMobileControls();
+  }
+
+  async function recordDriverCareerFinish(s) {
+    if (driverStatsRecordedSession || !s) return;
+    driverStatsRecordedSession = true;
+
+    const isRaceMode = state.config.sessionMode === "race";
+    const pos = Number(s.finishPosition ?? s.position ?? 1);
+    const wipedOut = s.phase === "wipedout";
+    const won = isRaceMode && !wipedOut && pos === 1;
+    const podium = isRaceMode && !wipedOut && pos <= 3;
+    const lapsDone = Math.max(0, Number(s.lap) || 0);
+    const lapBest = Number.isFinite(Number(s.bestLapMs)) && Number(s.bestLapMs) > 0 ? Math.round(Number(s.bestLapMs)) : null;
+    const isTesla = isTeslaRoadsterActive(state.config);
+    const livery = isTesla ? TESLA_ROADSTER_SPEC : (F1_LIVERIES.find((l) => l.id === state.config.liveryId) || F1_LIVERIES[0]);
+    const circuit = getCircuitData(state.circuitId);
+
+    const raceEntry = {
+      circuitId: state.circuitId,
+      circuitName: circuit.meta.name,
+      sessionMode: state.config.sessionMode,
+      position: pos,
+      laps: lapsDone,
+      bestLapMs: lapBest,
+      carLabel: isTesla ? "Tesla Model Y (SpaceX)" : `${livery.teamName} F1`,
+      wipedOut,
+      at: new Date().toISOString()
+    };
+
+    const applyUpdate = (base) => {
+      const nextBest = base.bestLapMs && lapBest
+        ? Math.min(base.bestLapMs, lapBest)
+        : (lapBest || base.bestLapMs || null);
+      return normalizeDriverStatsPayload({
+        driverName: sanitizeText(state.settings.driverName, base.driverName || "Driver 1", 28),
+        racesStarted: (base.racesStarted || 0) + 1,
+        racesWon: (base.racesWon || 0) + (won ? 1 : 0),
+        podiums: (base.podiums || 0) + (podium ? 1 : 0),
+        dnfs: (base.dnfs || 0) + (wipedOut ? 1 : 0),
+        lapsCompleted: (base.lapsCompleted || 0) + lapsDone,
+        bestLapMs: nextBest,
+        recentRaces: [raceEntry, ...(Array.isArray(base.recentRaces) ? base.recentRaces : [])].slice(0, 15)
+      });
+    };
+
+    localDriverStats = applyUpdate(localDriverStats);
+    saveLocalDriverStats();
+
+    if (driverUser?.id && isSupabaseConfigured()) {
+      const nextCloud = applyUpdate(driverCloudProfile || normalizeDriverStatsPayload({ driverName: state.settings.driverName }));
+      driverCloudProfile = nextCloud;
+      try {
+        const { profile } = await saveDriverStatsInDb(driverUser.id, nextCloud);
+        if (profile) driverCloudProfile = profile;
+      } catch {}
+    }
+  }
+
+  function renderDriverOverlay() {
+    const existing = document.getElementById("driver-modal-backdrop");
+    if (existing) existing.remove();
+    if (!driverModalOpen) return;
+
+    const modal = document.createElement("div");
+    modal.className = "modal-backdrop";
+    modal.id = "driver-modal-backdrop";
+
+    const configured = isSupabaseConfigured();
+    const signedIn = Boolean(configured && driverUser);
+    const stats = getActiveDriverStats();
+    const safeDriverName = escapeHtml(stats.driverName || state.settings.driverName || "Driver 1");
+    const winRate = stats.racesStarted > 0 ? Math.round((stats.racesWon / stats.racesStarted) * 100) : 0;
+    const finishedCount = Math.max(0, stats.racesStarted - stats.dnfs);
+
+    const statusBadge = signedIn
+      ? `<span class="device-pill" style="border-color:rgba(34,197,94,0.45);color:#86EFAC;background:rgba(34,197,94,0.12)">Signed In · Cloud Synced</span>`
+      : configured
+        ? `<span class="device-pill" style="border-color:rgba(56,189,248,0.45);color:#7DD3FC;background:rgba(56,189,248,0.12)">Guest Mode · Sign In Ready</span>`
+        : `<span class="device-pill" style="border-color:rgba(245,158,11,0.45);color:#FCD34D;background:rgba(245,158,11,0.12)">Local Stats · Supabase Offline</span>`;
+
+    let authSectionHtml = "";
+    if (signedIn) {
+      const canImportLocal = localDriverStats.racesStarted > 0 && (driverCloudProfile?.racesStarted || 0) === 0;
+      authSectionHtml = `
+        <div class="setting-row" style="margin-top:12px">
+          <div>
+            <div class="setting-label">${escapeHtml(driverUser.email || "Verified Driver")}</div>
+            <div class="setting-sub">Synced with your Supabase account (<span class="font-mono">public.apex_drivers</span>)</div>
+          </div>
+          <div class="setting-ctrl">
+            ${canImportLocal ? `<button class="btn-secondary" id="btn-drv-import-local" ${driverBusy ? "disabled" : ""}>Sync Local Stats</button>` : ""}
+            <button class="btn-secondary" id="btn-drv-signout" ${driverBusy ? "disabled" : ""}>Sign Out</button>
+          </div>
+        </div>`;
+    } else if (configured) {
+      const isSignUp = driverAuthTab === "signup";
+      authSectionHtml = `
+        <div class="opt-card" style="cursor:default;margin-top:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <div>
+              <div class="setting-label">Driver Account Login</div>
+              <div class="setting-sub">Sign in or create an account to save wins, podiums, and lap records to Supabase</div>
+            </div>
+            <div class="seg-group">
+              <button class="seg-btn ${!isSignUp ? "active" : ""}" data-dauth-tab="signin">Sign In</button>
+              <button class="seg-btn ${isSignUp ? "active" : ""}" data-dauth-tab="signup">Create Account</button>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:${isSignUp ? "1fr 1fr 1fr" : "1fr 1fr"};gap:8px;margin-top:10px">
+            ${isSignUp ? `<input type="text" class="code-input" id="input-drv-auth-name" placeholder="Driver Name" value="${safeDriverName}" maxlength="28" autocomplete="nickname" style="text-transform:none;letter-spacing:normal;font-size:12px">` : ""}
+            <input type="email" class="code-input" id="input-drv-auth-email" placeholder="Email address" maxlength="120" autocomplete="email" style="text-transform:none;letter-spacing:normal;font-size:12px">
+            <input type="password" class="code-input" id="input-drv-auth-pass" placeholder="Password (min 6 chars)" maxlength="72" autocomplete="${isSignUp ? "new-password" : "current-password"}" style="text-transform:none;letter-spacing:normal;font-size:12px">
+          </div>
+          <div style="display:flex;justify-content:flex-end;margin-top:10px">
+            <button class="btn-primary" id="btn-drv-auth-submit" ${driverBusy ? "disabled" : ""}>${isSignUp ? "Create Driver Account" : "Sign In"}</button>
+          </div>
+        </div>`;
+    } else {
+      authSectionHtml = `
+        <div class="setting-row" style="margin-top:12px">
+          <div>
+            <div class="setting-label">Cloud Driver Login Unavailable Yet</div>
+            <div class="setting-sub">Career stats are saved locally on this browser. Add <span class="font-mono">VITE_SUPABASE_URL</span> &amp; <span class="font-mono">VITE_SUPABASE_ANON_KEY</span> and run the <span class="font-mono">apex_drivers</span> SQL to enable account sign-in.</div>
+          </div>
+        </div>`;
+    }
+
+    const recentRows = Array.isArray(stats.recentRaces) && stats.recentRaces.length
+      ? stats.recentRaces.slice(0, 8).map((r) => `<tr>
+          <td>${escapeHtml(r.circuitName)}</td>
+          <td>${r.sessionMode === "timetrial" ? "Time Trial" : "Grand Prix"}</td>
+          <td>${escapeHtml(r.carLabel)}</td>
+          <td class="tabular font-mono">P${Number(r.position) || 1}</td>
+          <td class="tabular font-mono">${formatMs(r.bestLapMs)}</td>
+          <td>${r.wipedOut ? '<span class="dnf-pill">DNF</span>' : (r.position === 1 && r.sessionMode === "race" ? '<span class="match-badge running">WIN</span>' : "Finished")}</td>
+        </tr>`).join("")
+      : `<tr><td colspan="6" style="color:#9CA3AF">No completed races yet. Finish a Grand Prix or Time Trial to log your career stats!</td></tr>`;
+
+    modal.innerHTML = `
+      <div class="modal-card" style="max-width:780px">
+        <div class="modal-header">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h2 class="modal-title font-disp">DRIVER PROFILE &amp; STATS</h2>
+              ${statusBadge}
+            </div>
+            <div style="font-size:12px;color:#9CA3AF;margin-top:2px">Manage your driver identity, account login, and career race statistics</div>
+          </div>
+          <button class="btn-secondary" id="btn-close-driver">Close</button>
+        </div>
+
+        ${authSectionHtml}
+
+        <div class="setting-row" style="margin-top:10px">
+          <div>
+            <div class="setting-label">Driver Callsign</div>
+            <div class="setting-sub">Displayed on lobby grids, standings, and saved results</div>
+          </div>
+          <div class="setting-ctrl" style="min-width:240px">
+            <input type="text" class="code-input" id="input-drv-profile-name" value="${safeDriverName}" maxlength="28" autocomplete="off" style="text-transform:none;letter-spacing:normal;font-size:12px">
+            <button class="btn-secondary" id="btn-save-drv-name" ${driverBusy ? "disabled" : ""}>Save Name</button>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px">
+          <div class="spec-cell"><div class="spec-k">Races Won</div><div class="spec-v tabular" style="color:#4ADE80">${stats.racesWon}</div><div class="spec-sub">Win rate ${winRate}%</div></div>
+          <div class="spec-cell"><div class="spec-k">Podiums</div><div class="spec-v tabular" style="color:#FACC15">${stats.podiums}</div><div class="spec-sub">Top 3 GP finishes</div></div>
+          <div class="spec-cell"><div class="spec-k">Races Driven</div><div class="spec-v tabular">${stats.racesStarted}</div><div class="spec-sub">${finishedCount} Classified · ${stats.dnfs} DNF</div></div>
+          <div class="spec-cell"><div class="spec-k">Personal Best</div><div class="spec-v tabular font-mono" style="font-size:14px">${formatMs(stats.bestLapMs)}</div><div class="spec-sub">${stats.lapsCompleted} Laps driven</div></div>
+        </div>
+
+        <div class="garage-group-label" style="margin-top:14px">Recent Sessions</div>
+        <div style="overflow-x:auto">
+          <table class="standings">
+            <thead><tr><th>Circuit</th><th>Format</th><th>Car</th><th>Finish</th><th>Best Lap</th><th>Result</th></tr></thead>
+            <tbody>${recentRows}</tbody>
+          </table>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;flex-wrap:wrap">
+          <div class="code-feedback ${driverStatusKind}" style="margin-top:0">${escapeHtml(driverStatusMsg || (signedIn ? "Synced with your driver account." : "Stats update automatically after every finished race or DNF."))}</div>
+          ${!signedIn ? `<button class="btn-ghost" id="btn-reset-local-stats" style="color:#FCA5A5">Reset Local Stats</button>` : ""}
+        </div>
+      </div>`;
+
+    uiLayer.appendChild(modal);
+
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) closeDriverModal();
+    });
+    document.getElementById("btn-close-driver").addEventListener("click", closeDriverModal);
+
+    const nameInp = document.getElementById("input-drv-profile-name");
+    const saveName = async () => {
+      const clean = sanitizeText(nameInp.value, "Driver 1", 28);
+      state.settings.driverName = clean;
+      saveUserSettings();
+      localDriverStats.driverName = clean;
+      saveLocalDriverStats();
+      if (signedIn && driverUser?.id) {
+        driverBusy = true;
+        renderDriverOverlay();
+        try {
+          const { profile, error } = await updateDriverNameInDb(driverUser.id, clean);
+          if (error) {
+            driverStatusMsg = error.message || "Could not update driver name in cloud.";
+            driverStatusKind = "err";
+          } else {
+            if (profile) driverCloudProfile = profile;
+            driverStatusMsg = `Saved driver callsign: ${clean}`;
+            driverStatusKind = "ok";
+          }
+        } finally {
+          driverBusy = false;
+          renderDriverOverlay();
+        }
+      } else {
+        driverStatusMsg = `Saved driver callsign: ${clean}`;
+        driverStatusKind = "ok";
+        renderDriverOverlay();
+      }
+    };
+    document.getElementById("btn-save-drv-name").addEventListener("click", saveName);
+    nameInp.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); saveName(); }
+    });
+
+    if (signedIn) {
+      document.getElementById("btn-drv-signout").addEventListener("click", async () => {
+        driverBusy = true;
+        renderDriverOverlay();
+        await signOutDriver();
+        driverUser = null;
+        driverCloudProfile = null;
+        driverBusy = false;
+        driverStatusMsg = "Signed out.";
+        driverStatusKind = "info";
+        renderDriverOverlay();
+      });
+      const impBtn = document.getElementById("btn-drv-import-local");
+      if (impBtn) {
+        impBtn.addEventListener("click", async () => {
+          driverBusy = true;
+          renderDriverOverlay();
+          const merged = normalizeDriverStatsPayload({
+            ...localDriverStats,
+            driverName: driverCloudProfile?.driverName || localDriverStats.driverName
+          });
+          const { profile, error } = await saveDriverStatsInDb(driverUser.id, merged);
+          driverBusy = false;
+          if (error) {
+            driverStatusMsg = error.message || "Failed to sync local stats.";
+            driverStatusKind = "err";
+          } else {
+            if (profile) driverCloudProfile = profile;
+            driverStatusMsg = "Synced local stats to your cloud driver profile.";
+            driverStatusKind = "ok";
+          }
+          renderDriverOverlay();
+        });
+      }
+    } else if (configured) {
+      modal.querySelectorAll("[data-dauth-tab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          driverAuthTab = btn.dataset.dauthTab;
+          driverStatusMsg = "";
+          renderDriverOverlay();
+        });
+      });
+      const submitBtn = document.getElementById("btn-drv-auth-submit");
+      const emailInp = document.getElementById("input-drv-auth-email");
+      const passInp = document.getElementById("input-drv-auth-pass");
+      const authNameInp = document.getElementById("input-drv-auth-name");
+      const runAuth = async () => {
+        driverBusy = true;
+        renderDriverOverlay();
+        try {
+          if (driverAuthTab === "signup") {
+            const desiredName = sanitizeText(authNameInp?.value || nameInp.value, "Driver 1", 28);
+            const { user, profile, needsEmailConfirm, error } = await signUpDriver({
+              email: emailInp.value,
+              password: passInp.value,
+              driverName: desiredName
+            });
+            if (error) {
+              driverStatusMsg = error.message || "Unable to create account.";
+              driverStatusKind = "err";
+            } else if (needsEmailConfirm) {
+              driverStatusMsg = "Account created! Check your email to confirm, then sign in.";
+              driverStatusKind = "ok";
+              driverAuthTab = "signin";
+            } else if (user) {
+              driverUser = user;
+              driverCloudProfile = profile || normalizeDriverStatsPayload({ driverName: desiredName });
+              state.settings.driverName = driverCloudProfile.driverName;
+              saveUserSettings();
+              driverStatusMsg = `Welcome, ${driverCloudProfile.driverName}! Account created & signed in.`;
+              driverStatusKind = "ok";
+            }
+          } else {
+            const { user, profile, error } = await signInDriver({
+              email: emailInp.value,
+              password: passInp.value
+            });
+            if (error) {
+              driverStatusMsg = error.message || "Invalid email or password.";
+              driverStatusKind = "err";
+            } else if (user) {
+              driverUser = user;
+              driverCloudProfile = profile || normalizeDriverStatsPayload({ driverName: state.settings.driverName });
+              if (driverCloudProfile.driverName) {
+                state.settings.driverName = driverCloudProfile.driverName;
+                saveUserSettings();
+              }
+              driverStatusMsg = `Signed in as ${driverCloudProfile.driverName}.`;
+              driverStatusKind = "ok";
+            }
+          }
+        } finally {
+          driverBusy = false;
+          renderDriverOverlay();
+        }
+      };
+      submitBtn.addEventListener("click", runAuth);
+      [emailInp, passInp, authNameInp].filter(Boolean).forEach((el) => {
+        el.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") { ev.preventDefault(); runAuth(); }
+        });
+      });
+    }
+
+    const resetBtn = document.getElementById("btn-reset-local-stats");
+    if (resetBtn) {
+      resetBtn.addEventListener("click", () => {
+        localDriverStats = normalizeDriverStatsPayload({ driverName: state.settings.driverName });
+        saveLocalDriverStats();
+        driverStatusMsg = "Local career stats cleared.";
+        driverStatusKind = "info";
+        renderDriverOverlay();
+      });
     }
   }
 
@@ -4014,6 +5824,12 @@ const app = (() => {
     const airSpecHtml = isTesla
       ? `<span class="hub-spec-item"><span class="hub-spec-label">Air Fuel</span><strong class="tabular" id="hub-air-fuel" style="color:#38BDF8">${Math.round(previewDrive.airFuel)}%</strong></span><span class="hub-spec-item"><span class="hub-spec-label">Air Jets</span><strong style="color:#38BDF8">${formatKeyCode(kb.airBoost)} Up · ${formatKeyCode(kb.throttle)}/${formatKeyCode(kb.brake)} Flip · ${formatKeyCode(kb.airStabilize)} Level</strong></span>`
       : "";
+    const dbRoomTag = activeMatch ? ` · ${escapeHtml(activeMatch.room_code)}` : "";
+    const drvStats = getActiveDriverStats();
+    const drvDisplayName = escapeHtml(drvStats.driverName || state.settings.driverName || "Driver 1");
+    const drvDesc = driverUser
+      ? `${drvDisplayName} · ${drvStats.racesWon} Win${drvStats.racesWon === 1 ? "" : "s"} · Synced`
+      : `${drvDisplayName} · ${drvStats.racesWon} Win${drvStats.racesWon === 1 ? "" : "s"} · Login & Stats`;
     uiLayer.innerHTML = `
       <div class="hub-layer">
         <div class="hub-top">
@@ -4025,6 +5841,7 @@ const app = (() => {
             <p class="hub-sub">${circuit.meta.name} (${circuit.meta.country}) · ${teamLabel} #${livery.driverCode}</p>
           </div>
           <div class="garage-bar-group">
+            <button class="btn-ghost ${activeMatch ? "active" : ""}" id="btn-hub-matches">Matches${dbRoomTag}</button>
             <button class="btn-ghost" id="btn-hub-settings">Settings</button>
             <button class="btn-ghost" id="btn-hub-mute">${state.muted ? "Muted" : "Audio"}</button>
           </div>
@@ -4050,15 +5867,23 @@ const app = (() => {
             <button class="hub-card-btn" id="btn-customize">
               <div>
                 <div class="hub-card-title font-disp">CUSTOMIZE</div>
-                <div class="hub-card-desc">${isTesla ? "Resets Tesla Roadster to F1 chassis" : "Engine, aero, floor, tyres, chassis & livery"}</div>
+                <div class="hub-card-desc">${isTesla ? "Resets Tesla Model Y to F1 chassis" : "Engine, aero, floor, tyres, chassis & livery"}</div>
               </div>
               <span class="font-disp" style="font-size:18px">⚙</span>
+            </button>
+            <button class="hub-card-btn" id="btn-driver">
+              <div>
+                <div class="hub-card-title font-disp">DRIVER</div>
+                <div class="hub-card-desc">${drvDesc}</div>
+              </div>
+              <span class="font-disp" style="font-size:18px">★</span>
             </button>
           </div>
         </div>
       </div>
       ${state.playModalOpen ? renderPlayModalHtml() : ""}`;
 
+    document.getElementById("btn-hub-matches").addEventListener("click", (e) => { e.currentTarget.blur(); openMatchesModal(); });
     document.getElementById("btn-hub-settings").addEventListener("click", (e) => { e.currentTarget.blur(); openSettingsModal(); });
     document.getElementById("btn-hub-mute").addEventListener("click", (e) => { e.currentTarget.blur(); toggleMute(); });
     document.getElementById("btn-play").addEventListener("click", (e) => {
@@ -4071,8 +5896,16 @@ const app = (() => {
       state.playModalOpen = false;
       showGarage();
     });
+    document.getElementById("btn-driver").addEventListener("click", (e) => {
+      e.currentTarget.blur();
+      state.playModalOpen = false;
+      openDriverModal();
+    });
     if (state.playModalOpen) wirePlayModalEvents();
     if (state.settingsOpen) renderSettingsOverlay();
+    if (matchesModalOpen) renderMatchesOverlay();
+    if (driverModalOpen) renderDriverOverlay();
+    renderMobileControls();
   }
 
   function renderPlayModalHtml() {
@@ -4150,6 +5983,7 @@ const app = (() => {
             </div>
           </div>
           <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px">
+            <button class="btn-secondary" id="btn-modal-matches">DB Matches</button>
             <button class="btn-secondary" id="btn-modal-garage">Tune Car in Garage</button>
             <button class="btn-primary" id="btn-launch-race">Launch Grid Start ▶</button>
           </div>
@@ -4193,6 +6027,11 @@ const app = (() => {
     document.getElementById("btn-close-play").addEventListener("click", () => {
       state.playModalOpen = false;
       showHub();
+    });
+    document.getElementById("btn-modal-matches").addEventListener("click", () => {
+      state.playModalOpen = false;
+      showHub();
+      openMatchesModal();
     });
     document.getElementById("btn-modal-garage").addEventListener("click", () => {
       state.playModalOpen = false;
@@ -4340,6 +6179,7 @@ const app = (() => {
 
     renderGarageList();
     renderGarageStats();
+    renderMobileControls();
   }
 
   function renderGarageList() {
@@ -4423,6 +6263,9 @@ const app = (() => {
   function startSession() {
     finishedModalShown = false;
     wipeoutModalShown = false;
+    matchSyncTimer = 0;
+    matchPersistedSession = false;
+    driverStatsRecordedSession = false;
     state.settingsOpen = false;
     state.listeningKeyAction = null;
     state.hudHidden = state.settings.hudHiddenDefault;
@@ -4570,10 +6413,23 @@ const app = (() => {
                     <span class="drift-pill" id="hud-drift-pill">DRIFT</span>
                   </span>
                 </div>
-                <div class="seg-row">
-                  <span style="color:#9CA3AF;font-weight:700;min-width:44px">CHASSIS</span>
-                  <div style="flex:1"><div class="integrity-bar-bg"><div id="hud-integrity" style="height:100%;width:100%;background:#22C55E"></div></div></div>
-                  <span class="tabular font-mono" style="font-size:10px;min-width:30px;text-align:right" id="hud-integrity-pct">100%</span>
+                <div class="health-grid" title="Component Integrity: Left Wing, Right Wing, Chassis, Power Unit">
+                  <div class="health-part">
+                    <div class="health-part-head"><span>L-WNG</span><span id="hud-hp-lw-pct">100%</span></div>
+                    <div class="integrity-bar-bg"><div id="hud-hp-lw" style="height:100%;width:100%;background:#22C55E"></div></div>
+                  </div>
+                  <div class="health-part">
+                    <div class="health-part-head"><span>R-WNG</span><span id="hud-hp-rw-pct">100%</span></div>
+                    <div class="integrity-bar-bg"><div id="hud-hp-rw" style="height:100%;width:100%;background:#22C55E"></div></div>
+                  </div>
+                  <div class="health-part">
+                    <div class="health-part-head"><span>CHASSIS</span><span id="hud-hp-ch-pct">100%</span></div>
+                    <div class="integrity-bar-bg"><div id="hud-hp-ch" style="height:100%;width:100%;background:#22C55E"></div></div>
+                  </div>
+                  <div class="health-part">
+                    <div class="health-part-head"><span>POWER</span><span id="hud-hp-pu-pct">100%</span></div>
+                    <div class="integrity-bar-bg"><div id="hud-hp-pu" style="height:100%;width:100%;background:#22C55E"></div></div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -4604,8 +6460,10 @@ const app = (() => {
         state.config.gearbox = btn.dataset.gb;
         if (sim) sim.updateConfigInPlace(state.config);
         uiLayer.querySelectorAll("[data-gb]").forEach((b) => b.classList.toggle("active", b === btn));
+        renderMobileControls();
       });
     });
+    renderMobileControls();
 
     // Minimap static track path + car dots container
     const mm = document.getElementById("hud-minimap");
@@ -4666,8 +6524,15 @@ const app = (() => {
 
     const flagEl = document.getElementById("hud-flag");
     if (flagEl) {
-      const wingAlert = s.frontWingDamage >= 0.25 && s.phase === "racing" ? " · WING DMG" : "";
-      flagEl.textContent = `${s.flagState} · S${s.sector}${wingAlert}`;
+      const dmgAlerts = [];
+      if (s.phase === "racing") {
+        if (s.leftWingPercent <= 55) dmgAlerts.push("L-WNG");
+        if (s.rightWingPercent <= 55) dmgAlerts.push("R-WNG");
+        if (s.chassisPercent <= 55) dmgAlerts.push("CHASSIS");
+        if (s.powerUnitPercent <= 55) dmgAlerts.push("POWER");
+      }
+      const dmgTxt = dmgAlerts.length > 0 ? ` · ${dmgAlerts.join("/")} DMG` : "";
+      flagEl.textContent = `${s.flagState} · S${s.sector}${dmgTxt}`;
       flagEl.className = "flag-pill font-disp " + (s.flagState === "YELLOW" ? "yellow" : s.flagState === "CHEQUERED" ? "chequered" : "green");
     }
 
@@ -4724,12 +6589,18 @@ const app = (() => {
       }
     }
 
-    const integ = document.getElementById("hud-integrity");
-    if (integ) {
-      integ.style.width = s.integrityPercent + "%";
-      integ.style.background = s.integrityPercent > 60 ? "#22C55E" : s.integrityPercent > 30 ? "#F59E0B" : "#EF4444";
-    }
-    set("hud-integrity-pct", s.integrityPercent + "%");
+    const setPartBar = (barId, pctId, val) => {
+      const el = document.getElementById(barId);
+      if (el) {
+        el.style.width = val + "%";
+        el.style.background = val > 65 ? "#22C55E" : val > 30 ? "#F59E0B" : val > 0 ? "#EF4444" : "#52525B";
+      }
+      set(pctId, val + "%");
+    };
+    setPartBar("hud-hp-lw", "hud-hp-lw-pct", s.leftWingPercent);
+    setPartBar("hud-hp-rw", "hud-hp-rw-pct", s.rightWingPercent);
+    setPartBar("hud-hp-ch", "hud-hp-ch-pct", s.chassisPercent);
+    setPartBar("hud-hp-pu", "hud-hp-pu-pct", s.powerUnitPercent);
 
     const tyre = document.getElementById("hud-tyre");
     const cm = COMPOUND_META[s.tyreCompound] || COMPOUND_META.soft;
@@ -4808,7 +6679,7 @@ const app = (() => {
           <div style="font-size:9px;color:#9CA3AF;display:flex;flex-direction:column;gap:2px">
             <span style="color:#FDE047;font-weight:700">NEAR</span>
             <span>${s.nearbyCars.length} car${s.nearbyCars.length > 1 ? "s" : ""}</span>
-            <span>Wng ${Math.round((1 - s.frontWingDamage) * 100)}%</span>
+            <span>L${s.leftWingPercent} R${s.rightWingPercent}</span>
           </div>
         </div>`;
       } else if (radar.innerHTML !== "") {
@@ -4866,33 +6737,47 @@ const app = (() => {
   }
 
   function showEndSessionModal(title, subtitle, s) {
+    renderMobileControls();
+    recordDriverCareerFinish(s);
+    persistFinishedMatchToDb(s);
     const modal = document.createElement("div");
     modal.className = "modal-backdrop";
     modal.innerHTML = `<div class="modal-card">
       <div class="modal-header">
         <div>
-          <h2 class="modal-title font-disp">${title}</h2>
-          <p style="font-size:13px;color:#D4D4D8;margin:4px 0 0">${subtitle}</p>
+          <h2 class="modal-title font-disp">${escapeHtml(title)}</h2>
+          <p style="font-size:13px;color:#D4D4D8;margin:4px 0 0">${escapeHtml(subtitle)}</p>
         </div>
         <span class="timing-badge font-disp" style="font-size:14px;padding:4px 10px">P${s.finishPosition ?? s.position}</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px">
+        <div class="spec-cell"><div class="spec-k">Left Wing</div><div class="spec-v tabular">${s.leftWingPercent}%</div></div>
+        <div class="spec-cell"><div class="spec-k">Right Wing</div><div class="spec-v tabular">${s.rightWingPercent}%</div></div>
+        <div class="spec-cell"><div class="spec-k">Chassis</div><div class="spec-v tabular">${s.chassisPercent}%</div></div>
+        <div class="spec-cell"><div class="spec-k">Power Unit</div><div class="spec-v tabular">${s.powerUnitPercent}%</div></div>
       </div>
       <table class="standings">
         <thead><tr><th>Pos</th><th>Driver</th><th>Gap</th><th>Best Lap</th><th>Status</th></tr></thead>
         <tbody>${(s.standings || []).map((r) =>
           `<tr style="${r.isPlayer ? "color:#FFF;font-weight:700;background:rgba(255,255,255,0.06)" : ""}">
             <td class="tabular">${r.position}</td>
-            <td><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${r.teamColor};margin-right:6px"></span>${r.driverCode}</td>
+            <td><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${r.teamColor};margin-right:6px"></span>${escapeHtml(r.driverCode)}</td>
             <td class="tabular font-mono">${r.position === 1 ? "LEADER" : "+" + r.gapSeconds.toFixed(1) + "s"}</td>
             <td class="tabular font-mono">${formatMs(r.bestLapMs)}</td>
             <td>${r.wipedOut ? '<span class="dnf-pill">DNF</span>' : "Classified"}</td>
           </tr>`).join("")}</tbody>
       </table>
       <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px">
+        <button class="btn-secondary" id="btn-end-matches">DB Matches</button>
         <button class="btn-secondary" id="btn-end-hub">Back to Hub</button>
         <button class="btn-primary" id="btn-end-restart">Restart Race ▶</button>
       </div>
     </div>`;
     uiLayer.appendChild(modal);
+    document.getElementById("btn-end-matches").addEventListener("click", () => {
+      exitToHub();
+      openMatchesModal();
+    });
     document.getElementById("btn-end-hub").addEventListener("click", exitToHub);
     document.getElementById("btn-end-restart").addEventListener("click", startSession);
   }
@@ -4904,6 +6789,7 @@ const app = (() => {
   const _camRgt = new THREE.Vector3();
 
   function updateCamera(dt) {
+    const portraitFovPad = camera.aspect < 1 ? Math.min(18, (1 - camera.aspect) * 32) : 0;
     if (state.screen === "hub" || state.screen === "garage") {
       if (state.screen === "hub" && previewDrive.active && !orbit.dragging && (Math.abs(previewDrive.speed) > 1.5 || previewDrive.airY > 0.2)) {
         let diff = -orbit.yaw;
@@ -4931,14 +6817,16 @@ const app = (() => {
         camera.position.lerp(desiredCamPos, 1 - Math.exp(-10 * dt));
         camTarget.set(cp.x, cp.y + 0.45, cp.z);
         camera.lookAt(camTarget);
-        if (camera.fov !== 48) { camera.fov = 48; camera.updateProjectionMatrix(); }
+        const showFov = 48 + portraitFovPad;
+        if (Math.abs(camera.fov - showFov) > 0.1) { camera.fov = showFov; camera.updateProjectionMatrix(); }
       }
       return;
     }
 
     if (!sim || !playerCar) return;
     const isCockpit = state.camMode === "cockpit";
-    playerCar.helmetGroup.visible = !isCockpit;
+    playerCar.helmetGroup.visible = !playerCar.isTesla && !isCockpit;
+    if (playerCar.teslaGlassMesh) playerCar.teslaGlassMesh.visible = !playerCar.isTesla || !isCockpit;
 
     const yaw = state.camMode === "chase" ? sim.headingVelYaw : sim.yaw;
     _camFwd.set(-Math.sin(yaw), 0, -Math.cos(yaw));
@@ -4950,7 +6838,7 @@ const app = (() => {
 
     if (state.camMode === "chase") {
       const boostFov = sim.driftBoostT > 0 ? 3 + sim.driftBoostTier * 1.4 : 0;
-      const targetFov = 58 + THREE.MathUtils.clamp((sim.speed * 3.6 - 140) / 190, 0, 1) * 14 + boostFov;
+      const targetFov = 58 + portraitFovPad + THREE.MathUtils.clamp((sim.speed * 3.6 - 140) / 190, 0, 1) * 14 + boostFov;
       if (Math.abs(camera.fov - targetFov) > 0.1) {
         camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, 1 - Math.exp(-6 * dt));
         camera.updateProjectionMatrix();
@@ -4965,30 +6853,32 @@ const app = (() => {
       camTarget.y += 0.95;
       camera.lookAt(camTarget);
     } else if (state.camMode === "tcam") {
-      if (Math.abs(camera.fov - 64) > 0.1) { camera.fov = 64; camera.updateProjectionMatrix(); }
+      const tcamFov = 64 + portraitFovPad;
+      if (Math.abs(camera.fov - tcamFov) > 0.1) { camera.fov = tcamFov; camera.updateProjectionMatrix(); }
       desiredCamPos.copy(sim.pos).addScaledVector(_camFwd, -0.38);
-      desiredCamPos.y += 1.24 + playerCar.rideOffset + sy * 0.6;
+      desiredCamPos.y += (playerCar.isTesla ? 1.62 : 1.24) + playerCar.rideOffset + sy * 0.6;
       desiredCamPos.x += sx * 0.6;
       camera.position.copy(desiredCamPos);
       camTarget.copy(sim.pos).addScaledVector(_camFwd, 24);
-      camTarget.y += 0.68;
+      camTarget.y += playerCar.isTesla ? 1.05 : 0.68;
       camera.lookAt(camTarget);
     } else {
-      // Halo Driver Visor POV
-      if (Math.abs(camera.fov - 68) > 0.1) { camera.fov = 68; camera.updateProjectionMatrix(); }
-      desiredCamPos.copy(sim.pos).addScaledVector(_camFwd, -0.02);
-      desiredCamPos.y += 0.72 + playerCar.rideOffset + sy * 0.5;
+      // Halo / Model Y Driver POV
+      const cockFov = 68 + portraitFovPad;
+      if (Math.abs(camera.fov - cockFov) > 0.1) { camera.fov = cockFov; camera.updateProjectionMatrix(); }
+      desiredCamPos.copy(sim.pos).addScaledVector(_camFwd, playerCar.isTesla ? -0.15 : -0.02);
+      desiredCamPos.y += (playerCar.isTesla ? 1.12 : 0.72) + playerCar.rideOffset + sy * 0.5;
       desiredCamPos.x += sx * 0.5;
       camera.position.copy(desiredCamPos);
       camTarget.copy(sim.pos).addScaledVector(_camFwd, 24);
-      camTarget.y += 0.54;
+      camTarget.y += playerCar.isTesla ? 0.92 : 0.54;
       camera.lookAt(camTarget);
     }
   }
 
   function stepHubPreview(dt) {
     if (!playerCar) return;
-    if (state.playModalOpen || state.settingsOpen || !previewDrive.active) {
+    if (state.playModalOpen || state.settingsOpen || state.mobileEditorOpen || matchesModalOpen || driverModalOpen || !previewDrive.active) {
       audio.update(IDLE_RPM, 0, false);
       lighting.updateSunTarget(playerCar.root.position);
       return;
@@ -5015,7 +6905,8 @@ const app = (() => {
       previewDrive.hopY = 0;
     }
 
-    // SpaceX Cold-Gas Air Fuel, Propulsion & Stabilizer in Hub Preview (Tesla Roadster)
+    if (!isTesla) previewDrive.invertedOnBack = false;
+    // SpaceX Cold-Gas Air Fuel, Propulsion & Stabilizer in Hub Preview (Tesla Model Y)
     let firingAirBoost = false;
     let stabilizeActive = false;
     if (isTesla) {
@@ -5025,6 +6916,10 @@ const app = (() => {
       if (input.airBoost && previewDrive.airFuel > 0.2) {
         firingAirBoost = true;
         previewDrive.airFuel = Math.max(0, previewDrive.airFuel - 23 * dt);
+        if (previewDrive.invertedOnBack) {
+          previewDrive.invertedOnBack = false;
+          previewDrive.airVelY = Math.max(previewDrive.airVelY, 5.8);
+        }
         const upAccel = previewDrive.airY < 20 ? 44 : 20;
         previewDrive.airVelY += upAccel * dt;
         previewDrive.airJetTimer -= dt;
@@ -5048,9 +6943,15 @@ const app = (() => {
       } else {
         previewDrive.airJetTimer = 0;
       }
-      if (input.airStabilize && (wasAirPre || firingAirBoost) && previewDrive.airFuel > 0.2) {
+      if (input.airStabilize && (wasAirPre || firingAirBoost || previewDrive.invertedOnBack) && previewDrive.airFuel > 0.2) {
         stabilizeActive = true;
         previewDrive.airFuel = Math.max(0, previewDrive.airFuel - 4.5 * dt);
+        if (previewDrive.invertedOnBack) {
+          previewDrive.invertedOnBack = false;
+          previewDrive.airVelY = Math.max(previewDrive.airVelY, 7.4);
+          previewDrive.impacts.push({ x: previewDrive.pos.x, y: previewDrive.pos.y - 0.85, z: previewDrive.pos.z, severity: 0.5, kind: "airJet" });
+          audio.airJetBurst();
+        }
       }
     } else {
       previewDrive.airJetTimer = 0;
@@ -5079,11 +6980,22 @@ const app = (() => {
           previewDrive.airPitch += previewDrive.airPitchVel * dt;
           previewDrive.airFlipAccum += Math.abs(previewDrive.airPitchVel) * dt;
           if (previewDrive.airY < 1.35 && previewDrive.airVelY < 0 && Math.abs(flipIn) < 0.05) {
-            const nearP = Math.round(previewDrive.airPitch / (Math.PI * 2)) * Math.PI * 2;
-            previewDrive.airPitch = THREE.MathUtils.lerp(previewDrive.airPitch, nearP, 1 - Math.exp(-8 * dt));
+            const pModNow = Math.atan2(Math.sin(previewDrive.airPitch), Math.cos(previewDrive.airPitch));
+            if (Math.abs(pModNow) < 0.72) {
+              const nearP = previewDrive.airPitch - pModNow;
+              previewDrive.airPitch = THREE.MathUtils.lerp(previewDrive.airPitch, nearP, 1 - Math.exp(-8 * dt));
+            }
           }
         }
       }
+    } else if (isTesla && previewDrive.invertedOnBack) {
+      previewDrive.airY = 0;
+      previewDrive.airVelY = 0;
+      previewDrive.airPitchVel = 0;
+      previewDrive.airFlipAccum = 0;
+      const pMod = Math.atan2(Math.sin(previewDrive.airPitch), Math.cos(previewDrive.airPitch));
+      const backTarget = previewDrive.airPitch - pMod + (pMod >= 0 ? Math.PI : -Math.PI);
+      previewDrive.airPitch = THREE.MathUtils.lerp(previewDrive.airPitch, backTarget, 1 - Math.exp(-12 * dt));
     } else {
       previewDrive.airY = 0;
       previewDrive.airVelY = 0;
@@ -5093,9 +7005,13 @@ const app = (() => {
     }
 
     const airborne = isTesla && (wasAirPre || previewDrive.airY > 0.08 || firingAirBoost);
+    const onBackGrounded = isTesla && previewDrive.invertedOnBack && !airborne;
     const maxFwd = (boost || previewDrive.driftBoostT > 0) ? (isTesla ? 98 : 80) : (isTesla ? 74 : 62);
     const accel = (boost || previewDrive.driftBoostT > 0) ? (isTesla ? 38 : 28) : (isTesla ? 24 : 18);
-    if (boost || previewDrive.driftBoostT > 0 || (!airborne && input.thr > 0)) {
+    if (onBackGrounded) {
+      previewDrive.speed *= Math.exp(-2.8 * dt);
+      if (Math.abs(previewDrive.speed) < 0.08) previewDrive.speed = 0;
+    } else if (boost || previewDrive.driftBoostT > 0 || (!airborne && input.thr > 0)) {
       previewDrive.speed = Math.min(maxFwd, previewDrive.speed + accel * dt);
     } else if (!airborne && input.brk > 0) {
       if (previewDrive.speed > 0.6) {
@@ -5112,9 +7028,11 @@ const app = (() => {
     const turnDir = previewDrive.speed >= -0.2 ? 1 : -1;
     const yawRate = airborne
       ? previewDrive.steerInput * 4.35
-      : absSpd > 0.35
-        ? previewDrive.steerInput * Math.min(2.35, 0.95 + absSpd * 0.036) * (driftHold ? 1.25 : 1) * turnDir
-        : previewDrive.steerInput * 0.95;
+      : onBackGrounded
+        ? previewDrive.steerInput * 0.25
+        : absSpd > 0.35
+          ? previewDrive.steerInput * Math.min(2.35, 0.95 + absSpd * 0.036) * (driftHold ? 1.25 : 1) * turnDir
+          : previewDrive.steerInput * 0.95;
     previewDrive.yaw += yawRate * dt;
 
     const prevX = previewDrive.pos.x, prevZ = previewDrive.pos.z, prevY = previewDrive.pos.y;
@@ -5153,22 +7071,46 @@ const app = (() => {
       ? sampleGroundY(circuit, previewDrive.pos.x, previewDrive.pos.z) + 0.04
       : closest.sample.point.y + Math.sin(closest.sample.banking) * lat + 0.04;
     const groundH = roadY + previewDrive.hopY;
-    if (isTesla && (nextPosY > groundH + 0.01 || previewDrive.airVelY > 0)) {
+    previewDrive.groundShadowY = groundH;
+    if (onBackGrounded && absSpd > 4 && Math.random() < dt * 24) {
+      previewDrive.impacts.push({ x: previewDrive.pos.x, y: groundH + 0.08, z: previewDrive.pos.z, severity: 0.45, kind: "spark" });
+    }
+    const roofSupportPre = isTesla ? TESLA_ROOF_SUPPORT * (1 - Math.cos(previewDrive.airPitch)) * 0.5 : 0;
+    const groundMinPre = groundH + roofSupportPre;
+    if (isTesla && (nextPosY > groundMinPre + 0.01 || previewDrive.airVelY > 0)) {
       const maxWorldY = groundH + 22;
       if (nextPosY > maxWorldY) {
         nextPosY = maxWorldY;
         previewDrive.airVelY = Math.min(previewDrive.airVelY, 0);
       }
       previewDrive.pos.y = nextPosY;
-      previewDrive.airY = Math.max(0, previewDrive.pos.y - groundH);
+      previewDrive.airY = Math.max(0, previewDrive.pos.y - groundMinPre);
     } else {
-      const didFlipBoost = isTesla && previewDrive.airFlipAccum >= 4.2;
+      if (isTesla && !previewDrive.invertedOnBack && (previewDrive.airY > 0.01 || previewDrive.airVelY < -0.8)) {
+        const pitchMod = Math.atan2(Math.sin(previewDrive.airPitch), Math.cos(previewDrive.airPitch));
+        const absPitch = Math.abs(pitchMod);
+        if (absPitch > 1.35) {
+          previewDrive.invertedOnBack = true;
+          previewDrive.speed *= 0.68;
+          previewDrive.impacts.push({ x: previewDrive.pos.x, y: groundH + 0.14, z: previewDrive.pos.z, severity: 0.72, kind: "spark" });
+          audio.impact(0.65);
+        } else if (absPitch > 0.62) {
+          previewDrive.invertedOnBack = false;
+          previewDrive.speed *= 0.85;
+          previewDrive.impacts.push({ x: previewDrive.pos.x, y: groundH + 0.14, z: previewDrive.pos.z, severity: 0.42, kind: "spark" });
+          audio.impact(0.35);
+        } else {
+          previewDrive.invertedOnBack = false;
+        }
+      }
+      const didFlipBoost = isTesla && !previewDrive.invertedOnBack && previewDrive.airFlipAccum >= 4.2;
       previewDrive.airY = 0;
       previewDrive.airVelY = 0;
-      previewDrive.airPitch = 0;
+      if (!previewDrive.invertedOnBack) previewDrive.airPitch = 0;
       previewDrive.airPitchVel = 0;
       previewDrive.airFlipAccum = 0;
-      previewDrive.pos.y = Math.max(groundH, THREE.MathUtils.lerp(previewDrive.pos.y, groundH, 1 - Math.exp(-32 * dt)));
+      const targetPreY = groundH + (isTesla && previewDrive.invertedOnBack ? TESLA_ROOF_SUPPORT * (1 - Math.cos(previewDrive.airPitch)) * 0.5 : 0);
+      previewDrive.pos.y = Math.max(targetPreY, THREE.MathUtils.lerp(previewDrive.pos.y, targetPreY, 1 - Math.exp(-32 * dt)));
       if (didFlipBoost) {
         previewDrive.driftBoostT = 2.0;
         previewDrive.speed = Math.min(104, Math.max(previewDrive.speed, 40) + 12);
@@ -5188,12 +7130,12 @@ const app = (() => {
 
     const targetPitch = boost ? 0.028 : (input.brk > 0 && previewDrive.speed > 2 ? -0.022 : 0);
     const targetRoll = -previewDrive.steerInput * Math.min(1, absSpd / 28) * 0.035;
-    previewDrive.pitch = previewDrive.airY > 0.08 ? previewDrive.airPitch : THREE.MathUtils.lerp(previewDrive.pitch, targetPitch, 1 - Math.exp(-10 * dt));
-    previewDrive.roll = previewDrive.airY > 0.08
+    previewDrive.pitch = (previewDrive.airY > 0.08 || (isTesla && previewDrive.invertedOnBack)) ? previewDrive.airPitch : THREE.MathUtils.lerp(previewDrive.pitch, targetPitch, 1 - Math.exp(-10 * dt));
+    previewDrive.roll = (previewDrive.airY > 0.08 || (isTesla && previewDrive.invertedOnBack))
       ? THREE.MathUtils.lerp(previewDrive.roll, 0, 1 - Math.exp((stabilizeActive ? -16 : -10) * dt))
       : THREE.MathUtils.lerp(previewDrive.roll, targetRoll, 1 - Math.exp(-10 * dt));
 
-    if ((boost || previewDrive.driftBoostT > 0 || (!airborne && driftHold && absSpd > 8)) && Math.random() < dt * 26) {
+    if ((boost || previewDrive.driftBoostT > 0 || (!airborne && !onBackGrounded && driftHold && absSpd > 8)) && Math.random() < dt * 26) {
       const fx = -Math.sin(previewDrive.yaw), fz = -Math.cos(previewDrive.yaw);
       previewDrive.impacts.push({
         x: previewDrive.pos.x - fx * 2.25,
@@ -5218,6 +7160,7 @@ const app = (() => {
     _qX.setFromAxisAngle(_axX, previewDrive.pitch);
     _qZ.setFromAxisAngle(_axZ, previewDrive.roll);
     playerCar.root.quaternion.copy(_qY).multiply(_qX).multiply(_qZ);
+    syncCarContactShadow(playerCar, pYaw, previewDrive.pos.y, previewDrive.groundShadowY, previewDrive.airY);
     playerCar.flKnuckle.rotation.y = previewDrive.steerVisual;
     playerCar.frKnuckle.rotation.y = previewDrive.steerVisual;
     playerCar.steerWheel.rotation.z = previewDrive.steerVisual * 1.6;
@@ -5262,6 +7205,7 @@ const app = (() => {
         _qX.setFromAxisAngle(_axX, sim.pitch);
         _qZ.setFromAxisAngle(_axZ, sim.roll);
         playerCar.root.quaternion.copy(_qY).multiply(_qX).multiply(_qZ);
+        syncCarContactShadow(playerCar, sim.yaw, sim.pos.y, sim.groundShadowY, sim.airY);
 
         playerCar.flKnuckle.rotation.y = sim.steerVisual;
         playerCar.frKnuckle.rotation.y = sim.steerVisual;
@@ -5273,8 +7217,9 @@ const app = (() => {
           sim.drsActive ? -0.46 : 0,
           1 - Math.exp(-16 * dt)
         );
-        playerCar.frontFlap.visible = sim.frontWingDamage < 0.85;
+        playerCar.frontFlap.visible = !playerCar.isTesla && sim.frontWingDamage < 0.85;
         playerCar.frontFlap.rotation.x = playerCar.baseFrontTilt + sim.frontWingDamage * 0.18;
+        playerCar.frontFlap.rotation.z = (sim.leftWingHealth - sim.rightWingHealth) * 0.0022;
 
         const rainBlink = sim.phase === "countdown" || (!sim.ersActive && sim.brakeS < 0.1 && sim.speed > 20 && Math.floor(sim.raceMs / 240) % 2 === 0);
         playerCar.rearLightMat.emissiveIntensity = sim.brakeS > 0.12 ? 3.2 : rainBlink ? 2.1 : 0.25;
@@ -5303,6 +7248,19 @@ const app = (() => {
       visualFx.update(sim.pendingImpacts, dt, sim.pos, _fwd, sim.speed);
       audio.update(sim.rpm, sim.throttleS, sim.phase === "racing");
       updateHud();
+      if (activeMatch && isSupabaseConfigured() && sim.phase === "racing") {
+        matchSyncTimer += dt;
+        if (matchSyncTimer >= 1.5) {
+          matchSyncTimer = 0;
+          const snap = sim.snapshot();
+          syncApexMatchDriver(activeMatch.id, buildDriverMatchEntry(snap, "racing")).then((res) => {
+            if (res?.data && activeMatch && activeMatch.id === res.data.id) {
+              activeMatch = res.data;
+              if (matchesModalOpen) renderMatchesOverlay();
+            }
+          }).catch(() => {});
+        }
+      }
     } else if (state.screen === "hub" && playerCar) {
       stepHubPreview(dt);
     } else if (playerCar) {
@@ -5313,17 +7271,18 @@ const app = (() => {
     post.render();
   }
 
-  window.addEventListener("resize", () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    post.setSize(window.innerWidth, window.innerHeight);
+  window.addEventListener("resize", applyResponsiveLayout);
+  window.addEventListener("orientationchange", () => {
+    applyResponsiveLayout();
+    setTimeout(applyResponsiveLayout, 80);
   });
 
-  // Boot directly into Hub
+  // Boot directly into Hub with responsive device layout
   showHub();
+  applyResponsiveLayout();
   afterDraw(tick);
 
-  return { showHub, showGarage, startSession, exitToHub, state };
+  return { showHub, showGarage, startSession, exitToHub, openSettingsModal, openMobileLayoutEditor, detectDeviceProfile, applyResponsiveLayout, state };
 })();
 
 window.__apex = app;
