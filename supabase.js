@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
 
 const ALLOWED_CIRCUITS = new Set(["monza", "silverstone", "monaco", "spa", "suzuka"]);
 const ALLOWED_MODES = new Set(["race", "timetrial"]);
