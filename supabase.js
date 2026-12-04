@@ -1,0 +1,534 @@
+import { createClient } from "@supabase/supabase-js";
+
+const ALLOWED_CIRCUITS = new Set(["monza", "silverstone", "monaco", "spa", "suzuka"]);
+const ALLOWED_MODES = new Set(["race", "timetrial"]);
+const ALLOWED_STATUSES = new Set(["lobby", "running", "finished", "cancelled"]);
+const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function sanitizeUrl(raw) {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+    return parsed.origin;
+  } catch {
+    return "";
+  }
+}
+
+const SUPABASE_URL = sanitizeUrl(import.meta.env?.VITE_SUPABASE_URL ?? "");
+const SUPABASE_ANON_KEY = typeof import.meta.env?.VITE_SUPABASE_ANON_KEY === "string"
+  ? import.meta.env.VITE_SUPABASE_ANON_KEY.trim()
+  : "";
+
+let client = null;
+if (SUPABASE_URL && SUPABASE_ANON_KEY) {
+  client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { persistSession: false, autoRefreshToken: true },
+    realtime: { params: { eventsPerSecond: 4 } },
+  });
+}
+
+export function isSupabaseConfigured() {
+  return Boolean(client);
+}
+
+export function sanitizeText(raw, fallback = "Driver", maxLen = 32) {
+  if (typeof raw !== "string") return fallback;
+  const clean = raw.replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, maxLen);
+  return clean || fallback;
+}
+
+export function sanitizeRoomCode(raw) {
+  if (typeof raw !== "string") return "";
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+}
+
+function generateRoomCode(len = 6) {
+  let code = "";
+  for (let i = 0; i < len; i++) {
+    code += ROOM_ALPHABET[Math.floor(Math.random() * ROOM_ALPHABET.length)];
+  }
+  return code;
+}
+
+function normalizeDriverEntry(d) {
+  return {
+    driverId: sanitizeText(d?.driverId, "drv-" + Math.random().toString(36).slice(2, 8), 28),
+    driverName: sanitizeText(d?.driverName, "Driver 1", 32),
+    driverCode: sanitizeText(d?.driverCode, "DRV", 6).toUpperCase(),
+    teamColor: typeof d?.teamColor === "string" && /^#[0-9A-Fa-f]{6}$/.test(d.teamColor) ? d.teamColor : "#E10600",
+    carLabel: sanitizeText(d?.carLabel, "F1 Chassis", 40),
+    isHost: Boolean(d?.isHost),
+    lap: Math.max(1, Math.min(99, Number(d?.lap) || 1)),
+    position: Math.max(1, Math.min(24, Number(d?.position) || 1)),
+    progress: Number.isFinite(Number(d?.progress)) ? Number(Number(d.progress).toFixed(3)) : 0,
+    bestLapMs: Number.isFinite(Number(d?.bestLapMs)) && Number(d.bestLapMs) > 0 ? Math.round(Number(d.bestLapMs)) : null,
+    status: ["waiting", "racing", "finished", "dnf"].includes(d?.status) ? d.status : "waiting",
+    health: d?.health && typeof d.health === "object"
+      ? {
+          leftWing: Math.max(0, Math.min(100, Math.round(Number(d.health.leftWing) ?? 100))),
+          rightWing: Math.max(0, Math.min(100, Math.round(Number(d.health.rightWing) ?? 100))),
+          chassis: Math.max(0, Math.min(100, Math.round(Number(d.health.chassis) ?? 100))),
+          powerUnit: Math.max(0, Math.min(100, Math.round(Number(d.health.powerUnit) ?? 100))),
+        }
+      : { leftWing: 100, rightWing: 100, chassis: 100, powerUnit: 100 },
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function upsertParticipant(list, entry) {
+  const arr = Array.isArray(list) ? list.map(normalizeDriverEntry) : [];
+  const norm = normalizeDriverEntry(entry);
+  const idx = arr.findIndex((p) => p.driverId === norm.driverId);
+  if (idx >= 0) arr[idx] = { ...arr[idx], ...norm, isHost: arr[idx].isHost || norm.isHost };
+  else if (arr.length < 16) arr.push(norm);
+  return arr;
+}
+
+export const APEX_MATCHES_SQL = `create table if not exists public.apex_matches (
+  id uuid primary key default gen_random_uuid(),
+  room_code text not null unique check (char_length(room_code) between 4 and 12),
+  host_name text not null default 'Driver 1' check (char_length(host_name) between 1 and 40),
+  circuit_id text not null check (circuit_id in ('monza', 'silverstone', 'monaco', 'spa', 'suzuka')),
+  session_mode text not null default 'race' check (session_mode in ('race', 'timetrial')),
+  total_laps integer not null default 5 check (total_laps between 1 and 50),
+  status text not null default 'lobby' check (status in ('lobby', 'running', 'finished', 'cancelled')),
+  started_at timestamptz,
+  finished_at timestamptz,
+  winner_name text,
+  best_lap_ms integer check (best_lap_ms is null or best_lap_ms > 0),
+  participants jsonb not null default '[]'::jsonb,
+  results jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_apex_matches_status_created
+  on public.apex_matches (status, created_at desc);
+
+create or replace function public.set_apex_matches_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_apex_matches_updated_at on public.apex_matches;
+create trigger trg_apex_matches_updated_at
+  before update on public.apex_matches
+  for each row
+  execute function public.set_apex_matches_updated_at();
+
+alter table public.apex_matches enable row level security;
+
+drop policy if exists "apex_matches_select_all" on public.apex_matches;
+create policy "apex_matches_select_all"
+  on public.apex_matches for select
+  to anon, authenticated
+  using (true);
+
+drop policy if exists "apex_matches_insert_all" on public.apex_matches;
+create policy "apex_matches_insert_all"
+  on public.apex_matches for insert
+  to anon, authenticated
+  with check (char_length(room_code) between 4 and 12 and status in ('lobby', 'running', 'finished'));
+
+drop policy if exists "apex_matches_update_all" on public.apex_matches;
+create policy "apex_matches_update_all"
+  on public.apex_matches for update
+  to anon, authenticated
+  using (true)
+  with check (status in ('lobby', 'running', 'finished', 'cancelled'));
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'apex_matches'
+  ) then
+    alter publication supabase_realtime add table public.apex_matches;
+  end if;
+end $$;`;
+
+export async function listApexMatches(limit = 20) {
+  if (!client) return { data: [], error: null, notConfigured: true };
+  const safeLimit = Math.max(1, Math.min(50, Number(limit) || 20));
+  const { data, error } = await client
+    .from("apex_matches")
+    .select("id, room_code, host_name, circuit_id, session_mode, total_laps, status, started_at, finished_at, winner_name, best_lap_ms, participants, results, created_at, updated_at")
+    .order("created_at", { ascending: false })
+    .limit(safeLimit);
+  return { data: data || [], error, notConfigured: false };
+}
+
+export async function createApexMatch({ hostName, circuitId, sessionMode, totalLaps, driver, initialStatus = "lobby" }) {
+  if (!client) return { data: null, error: new Error("Supabase is not configured."), notConfigured: true };
+  const safeCircuit = ALLOWED_CIRCUITS.has(circuitId) ? circuitId : "monza";
+  const safeMode = ALLOWED_MODES.has(sessionMode) ? sessionMode : "race";
+  const safeLaps = Math.max(1, Math.min(50, Math.round(Number(totalLaps) || 5)));
+  const safeStatus = ALLOWED_STATUSES.has(initialStatus) ? initialStatus : "lobby";
+  const safeHost = sanitizeText(hostName, "Driver 1", 40);
+  const participants = driver ? [normalizeDriverEntry({ ...driver, isHost: true })] : [];
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const roomCode = generateRoomCode(6);
+    const payload = {
+      room_code: roomCode,
+      host_name: safeHost,
+      circuit_id: safeCircuit,
+      session_mode: safeMode,
+      total_laps: safeLaps,
+      status: safeStatus,
+      started_at: safeStatus === "running" ? new Date().toISOString() : null,
+      participants,
+    };
+    const { data, error } = await client
+      .from("apex_matches")
+      .insert(payload)
+      .select()
+      .single();
+    if (!error) return { data, error: null, notConfigured: false };
+    if (error.code !== "23505") return { data: null, error, notConfigured: false };
+  }
+  return { data: null, error: new Error("Failed to allocate unique room code."), notConfigured: false };
+}
+
+export async function joinApexMatch(roomCode, driver) {
+  if (!client) return { data: null, error: new Error("Supabase is not configured."), notConfigured: true };
+  const code = sanitizeRoomCode(roomCode);
+  if (code.length < 4) return { data: null, error: new Error("Enter a valid room code."), notConfigured: false };
+
+  const { data: match, error: findErr } = await client
+    .from("apex_matches")
+    .select("*")
+    .eq("room_code", code)
+    .maybeSingle();
+  if (findErr) return { data: null, error: findErr, notConfigured: false };
+  if (!match) return { data: null, error: new Error(`No match found for code ${code}.`), notConfigured: false };
+  if (match.status === "finished" || match.status === "cancelled") {
+    return { data: match, error: new Error(`Match ${code} is already ${match.status}.`), notConfigured: false };
+  }
+
+  const nextParticipants = upsertParticipant(match.participants, { ...driver, isHost: false });
+  const { data, error } = await client
+    .from("apex_matches")
+    .update({ participants: nextParticipants })
+    .eq("id", match.id)
+    .select()
+    .single();
+  return { data, error, notConfigured: false };
+}
+
+export async function launchApexMatch(matchId, driverPatch) {
+  if (!client || !matchId) return { data: null, error: null, notConfigured: !client };
+  const { data: existing, error: readErr } = await client
+    .from("apex_matches")
+    .select("participants")
+    .eq("id", matchId)
+    .maybeSingle();
+  if (readErr) return { data: null, error: readErr, notConfigured: false };
+  const nextParticipants = driverPatch
+    ? upsertParticipant(existing?.participants, { ...driverPatch, status: "racing" })
+    : (existing?.participants || []);
+  const { data, error } = await client
+    .from("apex_matches")
+    .update({
+      status: "running",
+      started_at: new Date().toISOString(),
+      participants: nextParticipants,
+    })
+    .eq("id", matchId)
+    .select()
+    .single();
+  return { data, error, notConfigured: false };
+}
+
+export async function syncApexMatchDriver(matchId, driverPatch) {
+  if (!client || !matchId || !driverPatch) return { data: null, error: null, notConfigured: !client };
+  const { data: existing, error: readErr } = await client
+    .from("apex_matches")
+    .select("participants, status")
+    .eq("id", matchId)
+    .maybeSingle();
+  if (readErr || !existing) return { data: null, error: readErr, notConfigured: false };
+  if (existing.status === "cancelled") return { data: existing, error: null, notConfigured: false };
+  const nextParticipants = upsertParticipant(existing.participants, driverPatch);
+  const { data, error } = await client
+    .from("apex_matches")
+    .update({ participants: nextParticipants })
+    .eq("id", matchId)
+    .select()
+    .single();
+  return { data, error, notConfigured: false };
+}
+
+export async function recordApexMatchResult({ matchId, hostName, circuitId, sessionMode, totalLaps, driverPatch, winnerName, bestLapMs, results }) {
+  if (!client) return { data: null, error: null, notConfigured: true };
+  const safeResults = Array.isArray(results) ? results.slice(0, 16) : [];
+  const safeWinner = sanitizeText(winnerName, "Driver", 40);
+  const safeBest = Number.isFinite(Number(bestLapMs)) && Number(bestLapMs) > 0 ? Math.round(Number(bestLapMs)) : null;
+
+  if (matchId) {
+    const { data: existing } = await client
+      .from("apex_matches")
+      .select("participants, best_lap_ms")
+      .eq("id", matchId)
+      .maybeSingle();
+    const nextParticipants = driverPatch
+      ? upsertParticipant(existing?.participants, driverPatch)
+      : (existing?.participants || []);
+    const bestOfMatch = existing?.best_lap_ms && safeBest
+      ? Math.min(existing.best_lap_ms, safeBest)
+      : (safeBest || existing?.best_lap_ms || null);
+    const { data, error } = await client
+      .from("apex_matches")
+      .update({
+        status: "finished",
+        finished_at: new Date().toISOString(),
+        winner_name: safeWinner,
+        best_lap_ms: bestOfMatch,
+        participants: nextParticipants,
+        results: safeResults,
+      })
+      .eq("id", matchId)
+      .select()
+      .single();
+    return { data, error, notConfigured: false };
+  }
+
+  // Solo race history entry directly stored into apex_matches
+  const roomCode = generateRoomCode(6);
+  const payload = {
+    room_code: roomCode,
+    host_name: sanitizeText(hostName, "Driver 1", 40),
+    circuit_id: ALLOWED_CIRCUITS.has(circuitId) ? circuitId : "monza",
+    session_mode: ALLOWED_MODES.has(sessionMode) ? sessionMode : "race",
+    total_laps: Math.max(1, Math.min(50, Math.round(Number(totalLaps) || 5))),
+    status: "finished",
+    started_at: new Date().toISOString(),
+    finished_at: new Date().toISOString(),
+    winner_name: safeWinner,
+    best_lap_ms: safeBest,
+    participants: driverPatch ? [normalizeDriverEntry({ ...driverPatch, isHost: true })] : [],
+    results: safeResults,
+  };
+  const { data, error } = await client.from("apex_matches").insert(payload).select().single();
+  return { data, error, notConfigured: false };
+}
+
+export function subscribeToApexMatch(matchId, onChange) {
+  if (!client || !matchId) return () => {};
+  const channel = client
+    .channel(`apex-match-${matchId}`)
+    .on(
+      "postgres_changes",
+      { event: "UPDATE", schema: "public", table: "apex_matches", filter: `id=eq.${matchId}` },
+      (payload) => {
+        if (payload?.new) onChange(payload.new);
+      }
+    )
+    .subscribe();
+  return () => {
+    try {
+      client.removeChannel(channel);
+    } catch {}
+  };
+}
+
+export const APEX_DRIVERS_SQL = `create table if not exists public.apex_drivers (
+  id uuid primary key references auth.users(id) on delete cascade,
+  driver_name text not null default 'Driver 1' check (char_length(driver_name) between 1 and 28),
+  races_started integer not null default 0 check (races_started >= 0),
+  races_won integer not null default 0 check (races_won >= 0),
+  podiums integer not null default 0 check (podiums >= 0),
+  dnfs integer not null default 0 check (dnfs >= 0),
+  laps_completed integer not null default 0 check (laps_completed >= 0),
+  best_lap_ms integer check (best_lap_ms is null or best_lap_ms > 0),
+  recent_races jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create or replace function public.set_apex_drivers_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_apex_drivers_updated_at on public.apex_drivers;
+create trigger trg_apex_drivers_updated_at
+  before update on public.apex_drivers
+  for each row
+  execute function public.set_apex_drivers_updated_at();
+
+alter table public.apex_drivers enable row level security;
+
+drop policy if exists "apex_drivers_select_own" on public.apex_drivers;
+create policy "apex_drivers_select_own"
+  on public.apex_drivers for select
+  to authenticated
+  using (auth.uid() = id);
+
+drop policy if exists "apex_drivers_insert_own" on public.apex_drivers;
+create policy "apex_drivers_insert_own"
+  on public.apex_drivers for insert
+  to authenticated
+  with check (auth.uid() = id);
+
+drop policy if exists "apex_drivers_update_own" on public.apex_drivers;
+create policy "apex_drivers_update_own"
+  on public.apex_drivers for update
+  to authenticated
+  using (auth.uid() = id)
+  with check (auth.uid() = id);`;
+
+function normalizeRecentRace(r) {
+  return {
+    circuitId: ALLOWED_CIRCUITS.has(r?.circuitId) ? r.circuitId : "monza",
+    circuitName: sanitizeText(r?.circuitName, "Circuit", 32),
+    sessionMode: ALLOWED_MODES.has(r?.sessionMode) ? r.sessionMode : "race",
+    position: Math.max(1, Math.min(24, Math.round(Number(r?.position) || 1))),
+    laps: Math.max(0, Math.min(99, Math.round(Number(r?.laps) || 0))),
+    bestLapMs: Number.isFinite(Number(r?.bestLapMs)) && Number(r.bestLapMs) > 0 ? Math.round(Number(r.bestLapMs)) : null,
+    carLabel: sanitizeText(r?.carLabel, "F1 Chassis", 40),
+    wipedOut: Boolean(r?.wipedOut),
+    at: typeof r?.at === "string" ? r.at.slice(0, 40) : new Date().toISOString(),
+  };
+}
+
+export function normalizeDriverStatsPayload(raw) {
+  const best = Number(raw?.bestLapMs ?? raw?.best_lap_ms);
+  const recentRaw = Array.isArray(raw?.recentRaces ?? raw?.recent_races) ? (raw.recentRaces ?? raw.recent_races) : [];
+  return {
+    driverName: sanitizeText(raw?.driverName ?? raw?.driver_name, "Driver 1", 28),
+    racesStarted: Math.max(0, Math.round(Number(raw?.racesStarted ?? raw?.races_started) || 0)),
+    racesWon: Math.max(0, Math.round(Number(raw?.racesWon ?? raw?.races_won) || 0)),
+    podiums: Math.max(0, Math.round(Number(raw?.podiums) || 0)),
+    dnfs: Math.max(0, Math.round(Number(raw?.dnfs) || 0)),
+    lapsCompleted: Math.max(0, Math.round(Number(raw?.lapsCompleted ?? raw?.laps_completed) || 0)),
+    bestLapMs: Number.isFinite(best) && best > 0 ? Math.round(best) : null,
+    recentRaces: recentRaw.slice(0, 15).map(normalizeRecentRace),
+  };
+}
+
+function sanitizeEmail(raw) {
+  if (typeof raw !== "string") return "";
+  const clean = raw.trim().toLowerCase().slice(0, 120);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) return "";
+  return clean;
+}
+
+async function ensureDriverProfile(user, fallbackName = "Driver 1") {
+  if (!client || !user?.id) return { profile: null, error: null };
+  const safeName = sanitizeText(user.user_metadata?.driver_name || fallbackName, "Driver 1", 28);
+  const { data: existing, error: selErr } = await client
+    .from("apex_drivers")
+    .select("*")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (selErr) return { profile: null, error: selErr };
+  if (existing) return { profile: normalizeDriverStatsPayload(existing), error: null };
+
+  const { data: created, error: insErr } = await client
+    .from("apex_drivers")
+    .insert({ id: user.id, driver_name: safeName })
+    .select()
+    .single();
+  if (insErr) return { profile: null, error: insErr };
+  return { profile: normalizeDriverStatsPayload(created), error: null };
+}
+
+export async function getCurrentDriverSession() {
+  if (!client) return { user: null, profile: null, error: null, notConfigured: true };
+  const { data, error } = await client.auth.getUser();
+  if (error || !data?.user) return { user: null, profile: null, error: null, notConfigured: false };
+  const { profile, error: profErr } = await ensureDriverProfile(data.user);
+  return { user: data.user, profile, error: profErr, notConfigured: false };
+}
+
+export async function signInDriver({ email, password }) {
+  if (!client) return { user: null, profile: null, error: new Error("Supabase is not configured."), notConfigured: true };
+  const cleanEmail = sanitizeEmail(email);
+  if (!cleanEmail) return { user: null, profile: null, error: new Error("Enter a valid email address."), notConfigured: false };
+  if (typeof password !== "string" || password.length < 6) {
+    return { user: null, profile: null, error: new Error("Password must be at least 6 characters."), notConfigured: false };
+  }
+  const { data, error } = await client.auth.signInWithPassword({ email: cleanEmail, password });
+  if (error) return { user: null, profile: null, error, notConfigured: false };
+  const { profile, error: profErr } = await ensureDriverProfile(data.user);
+  return { user: data.user, profile, error: profErr, notConfigured: false };
+}
+
+export async function signUpDriver({ email, password, driverName }) {
+  if (!client) return { user: null, profile: null, error: new Error("Supabase is not configured."), notConfigured: true };
+  const cleanEmail = sanitizeEmail(email);
+  if (!cleanEmail) return { user: null, profile: null, error: new Error("Enter a valid email address."), notConfigured: false };
+  if (typeof password !== "string" || password.length < 6) {
+    return { user: null, profile: null, error: new Error("Password must be at least 6 characters."), notConfigured: false };
+  }
+  const safeName = sanitizeText(driverName, "Driver 1", 28);
+  const { data, error } = await client.auth.signUp({
+    email: cleanEmail,
+    password,
+    options: { data: { driver_name: safeName } },
+  });
+  if (error) return { user: null, profile: null, error, needsEmailConfirm: false, notConfigured: false };
+  if (!data?.session || !data?.user) {
+    return { user: null, profile: null, error: null, needsEmailConfirm: true, notConfigured: false };
+  }
+  const { profile, error: profErr } = await ensureDriverProfile(data.user, safeName);
+  return { user: data.user, profile, error: profErr, needsEmailConfirm: false, notConfigured: false };
+}
+
+export async function signOutDriver() {
+  if (!client) return { error: null };
+  const { error } = await client.auth.signOut();
+  return { error };
+}
+
+export async function updateDriverNameInDb(userId, driverName) {
+  if (!client || !userId) return { profile: null, error: null, notConfigured: !client };
+  const safeName = sanitizeText(driverName, "Driver 1", 28);
+  const { data, error } = await client
+    .from("apex_drivers")
+    .update({ driver_name: safeName })
+    .eq("id", userId)
+    .select()
+    .single();
+  return { profile: data ? normalizeDriverStatsPayload(data) : null, error, notConfigured: false };
+}
+
+export async function saveDriverStatsInDb(userId, stats) {
+  if (!client || !userId || !stats) return { profile: null, error: null, notConfigured: !client };
+  const norm = normalizeDriverStatsPayload(stats);
+  const { data, error } = await client
+    .from("apex_drivers")
+    .update({
+      driver_name: norm.driverName,
+      races_started: norm.racesStarted,
+      races_won: norm.racesWon,
+      podiums: norm.podiums,
+      dnfs: norm.dnfs,
+      laps_completed: norm.lapsCompleted,
+      best_lap_ms: norm.bestLapMs,
+      recent_races: norm.recentRaces,
+    })
+    .eq("id", userId)
+    .select()
+    .single();
+  return { profile: data ? normalizeDriverStatsPayload(data) : null, error, notConfigured: false };
+}
+
