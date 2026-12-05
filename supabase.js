@@ -1,6 +1,6 @@
-import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm";
+import { createClient } from "@supabase/supabase-js";
 
-const ALLOWED_CIRCUITS = new Set(["monza", "silverstone", "monaco", "spa", "suzuka"]);
+const ALLOWED_CIRCUITS = new Set(["monza", "silverstone", "monaco", "spa", "suzuka", "interlagos"]);
 const ALLOWED_MODES = new Set(["race", "timetrial"]);
 const ALLOWED_STATUSES = new Set(["lobby", "running", "finished", "cancelled"]);
 const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -24,9 +24,10 @@ const SUPABASE_ANON_KEY = typeof import.meta.env?.VITE_SUPABASE_ANON_KEY === "st
   : "";
 
 let client = null;
+let driverSessionToken = "";
 if (SUPABASE_URL && SUPABASE_ANON_KEY) {
   client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { persistSession: false, autoRefreshToken: true },
+    auth: { persistSession: false, autoRefreshToken: false },
     realtime: { params: { eventsPerSecond: 4 } },
   });
 }
@@ -62,9 +63,10 @@ function normalizeDriverEntry(d) {
     teamColor: typeof d?.teamColor === "string" && /^#[0-9A-Fa-f]{6}$/.test(d.teamColor) ? d.teamColor : "#E10600",
     carLabel: sanitizeText(d?.carLabel, "F1 Chassis", 40),
     isHost: Boolean(d?.isHost),
-    lap: Math.max(1, Math.min(99, Number(d?.lap) || 1)),
-    position: Math.max(1, Math.min(24, Number(d?.position) || 1)),
+    lap: Math.max(1, Math.round(Number(d?.lap) || 1)),
+    position: Math.max(1, Math.round(Number(d?.position) || 1)),
     progress: Number.isFinite(Number(d?.progress)) ? Number(Number(d.progress).toFixed(3)) : 0,
+    trackT: Number.isFinite(Number(d?.trackT)) ? Number(Number(d.trackT).toFixed(4)) : 0,
     bestLapMs: Number.isFinite(Number(d?.bestLapMs)) && Number(d.bestLapMs) > 0 ? Math.round(Number(d.bestLapMs)) : null,
     status: ["waiting", "racing", "finished", "dnf"].includes(d?.status) ? d.status : "waiting",
     health: d?.health && typeof d.health === "object"
@@ -84,7 +86,7 @@ function upsertParticipant(list, entry) {
   const norm = normalizeDriverEntry(entry);
   const idx = arr.findIndex((p) => p.driverId === norm.driverId);
   if (idx >= 0) arr[idx] = { ...arr[idx], ...norm, isHost: arr[idx].isHost || norm.isHost };
-  else if (arr.length < 16) arr.push(norm);
+  else arr.push(norm);
   return arr;
 }
 
@@ -92,7 +94,7 @@ export const APEX_MATCHES_SQL = `create table if not exists public.apex_matches 
   id uuid primary key default gen_random_uuid(),
   room_code text not null unique check (char_length(room_code) between 4 and 12),
   host_name text not null default 'Driver 1' check (char_length(host_name) between 1 and 40),
-  circuit_id text not null check (circuit_id in ('monza', 'silverstone', 'monaco', 'spa', 'suzuka')),
+  circuit_id text not null check (circuit_id in ('monza', 'silverstone', 'monaco', 'spa', 'suzuka', 'interlagos')),
   session_mode text not null default 'race' check (session_mode in ('race', 'timetrial')),
   total_laps integer not null default 5 check (total_laps between 1 and 50),
   status text not null default 'lobby' check (status in ('lobby', 'running', 'finished', 'cancelled')),
@@ -105,6 +107,10 @@ export const APEX_MATCHES_SQL = `create table if not exists public.apex_matches 
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.apex_matches drop constraint if exists apex_matches_circuit_id_check;
+alter table public.apex_matches add constraint apex_matches_circuit_id_check
+  check (circuit_id in ('monza', 'silverstone', 'monaco', 'spa', 'suzuka', 'interlagos'));
 
 create index if not exists idx_apex_matches_status_created
   on public.apex_matches (status, created_at desc);
@@ -145,6 +151,9 @@ create policy "apex_matches_update_all"
   to anon, authenticated
   using (true)
   with check (status in ('lobby', 'running', 'finished', 'cancelled'));
+
+grant usage on schema public to anon, authenticated;
+grant select, insert, update on public.apex_matches to anon, authenticated;
 
 do $$
 begin
@@ -273,7 +282,7 @@ export async function syncApexMatchDriver(matchId, driverPatch) {
 
 export async function recordApexMatchResult({ matchId, hostName, circuitId, sessionMode, totalLaps, driverPatch, winnerName, bestLapMs, results }) {
   if (!client) return { data: null, error: null, notConfigured: true };
-  const safeResults = Array.isArray(results) ? results.slice(0, 16) : [];
+  const safeResults = Array.isArray(results) ? results : [];
   const safeWinner = sanitizeText(winnerName, "Driver", 40);
   const safeBest = Number.isFinite(Number(bestLapMs)) && Number(bestLapMs) > 0 ? Math.round(Number(bestLapMs)) : null;
 
@@ -344,9 +353,34 @@ export function subscribeToApexMatch(matchId, onChange) {
   };
 }
 
-export const APEX_DRIVERS_SQL = `create table if not exists public.apex_drivers (
-  id uuid primary key references auth.users(id) on delete cascade,
+export const APEX_DRIVERS_SQL = `create extension if not exists pgcrypto;
+
+create table if not exists public.apex_driver_accounts (
+  id uuid primary key default gen_random_uuid(),
+  username_key text not null unique check (char_length(username_key) between 2 and 28),
+  username text not null check (char_length(username) between 2 and 28),
+  password_hash text not null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.apex_driver_accounts enable row level security;
+revoke all on public.apex_driver_accounts from anon, authenticated;
+
+create table if not exists public.apex_driver_sessions (
+  token text primary key,
+  account_id uuid not null references public.apex_driver_accounts(id) on delete cascade,
+  expires_at timestamptz not null default (now() + interval '30 days'),
+  created_at timestamptz not null default now()
+);
+
+alter table public.apex_driver_sessions enable row level security;
+revoke all on public.apex_driver_sessions from anon, authenticated;
+
+create table if not exists public.apex_drivers (
+  id uuid primary key references public.apex_driver_accounts(id) on delete cascade,
+  username text not null unique check (char_length(username) between 2 and 28),
   driver_name text not null default 'Driver 1' check (char_length(driver_name) between 1 and 28),
+  car_build jsonb not null default '{}'::jsonb,
   races_started integer not null default 0 check (races_started >= 0),
   races_won integer not null default 0 check (races_won >= 0),
   podiums integer not null default 0 check (podiums >= 0),
@@ -357,6 +391,16 @@ export const APEX_DRIVERS_SQL = `create table if not exists public.apex_drivers 
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.apex_drivers add column if not exists username text;
+alter table public.apex_drivers add column if not exists car_build jsonb not null default '{}'::jsonb;
+delete from public.apex_drivers d
+where not exists (select 1 from public.apex_driver_accounts a where a.id = d.id);
+alter table public.apex_drivers drop constraint if exists apex_drivers_id_fkey;
+alter table public.apex_drivers
+  add constraint apex_drivers_id_fkey
+  foreign key (id) references public.apex_driver_accounts(id) on delete cascade;
+create unique index if not exists idx_apex_drivers_username on public.apex_drivers (username);
 
 create or replace function public.set_apex_drivers_updated_at()
 returns trigger
@@ -376,32 +420,213 @@ create trigger trg_apex_drivers_updated_at
 
 alter table public.apex_drivers enable row level security;
 
-drop policy if exists "apex_drivers_select_own" on public.apex_drivers;
-create policy "apex_drivers_select_own"
-  on public.apex_drivers for select
-  to authenticated
-  using (auth.uid() = id);
-
 drop policy if exists "apex_drivers_insert_own" on public.apex_drivers;
-create policy "apex_drivers_insert_own"
-  on public.apex_drivers for insert
-  to authenticated
-  with check (auth.uid() = id);
-
 drop policy if exists "apex_drivers_update_own" on public.apex_drivers;
-create policy "apex_drivers_update_own"
-  on public.apex_drivers for update
-  to authenticated
-  using (auth.uid() = id)
-  with check (auth.uid() = id);`;
+drop policy if exists "apex_drivers_select_public" on public.apex_drivers;
+create policy "apex_drivers_select_public"
+  on public.apex_drivers for select
+  to anon, authenticated
+  using (true);
+
+grant usage on schema public to anon, authenticated;
+grant select on public.apex_drivers to anon, authenticated;
+
+create or replace function public.apex_driver_register(
+  p_username text,
+  p_password text,
+  p_car_build jsonb default '{}'::jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_user text := btrim(coalesce(p_username, ''));
+  v_key text := lower(v_user);
+  v_id uuid;
+  v_token text;
+  v_driver public.apex_drivers;
+begin
+  if char_length(v_user) < 2 or char_length(v_user) > 28 then
+    raise exception 'Username must be between 2 and 28 characters.';
+  end if;
+  if p_password is null or char_length(p_password) < 4 or char_length(p_password) > 128 then
+    raise exception 'Password must be at least 4 characters.';
+  end if;
+  if exists (select 1 from public.apex_driver_accounts where username_key = v_key) then
+    raise exception 'Username is already taken.';
+  end if;
+
+  insert into public.apex_driver_accounts (username_key, username, password_hash)
+  values (v_key, v_user, crypt(p_password, gen_salt('bf')))
+  returning id into v_id;
+
+  insert into public.apex_drivers (id, username, driver_name, car_build)
+  values (v_id, v_user, v_user, coalesce(p_car_build, '{}'::jsonb))
+  returning * into v_driver;
+
+  v_token := encode(gen_random_bytes(24), 'hex');
+  insert into public.apex_driver_sessions (token, account_id) values (v_token, v_id);
+
+  return jsonb_build_object('session_token', v_token, 'driver', to_jsonb(v_driver));
+end;
+$$;
+
+create or replace function public.apex_driver_login(
+  p_username text,
+  p_password text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_key text := lower(btrim(coalesce(p_username, '')));
+  v_acc public.apex_driver_accounts;
+  v_token text;
+  v_driver public.apex_drivers;
+begin
+  if char_length(v_key) < 2 or p_password is null or char_length(p_password) < 4 then
+    raise exception 'Invalid username or password.';
+  end if;
+
+  select * into v_acc from public.apex_driver_accounts where username_key = v_key;
+  if not found or v_acc.password_hash <> crypt(p_password, v_acc.password_hash) then
+    raise exception 'Invalid username or password.';
+  end if;
+
+  select * into v_driver from public.apex_drivers where id = v_acc.id;
+  if not found then
+    insert into public.apex_drivers (id, username, driver_name)
+    values (v_acc.id, v_acc.username, v_acc.username)
+    returning * into v_driver;
+  end if;
+
+  delete from public.apex_driver_sessions where account_id = v_acc.id and expires_at < now();
+  v_token := encode(gen_random_bytes(24), 'hex');
+  insert into public.apex_driver_sessions (token, account_id) values (v_token, v_acc.id);
+
+  return jsonb_build_object('session_token', v_token, 'driver', to_jsonb(v_driver));
+end;
+$$;
+
+create or replace function public.apex_driver_get_me(p_token text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_acc_id uuid;
+  v_driver public.apex_drivers;
+begin
+  select account_id into v_acc_id
+  from public.apex_driver_sessions
+  where token = p_token and expires_at > now();
+
+  if not found then
+    return null;
+  end if;
+
+  select * into v_driver from public.apex_drivers where id = v_acc_id;
+  return to_jsonb(v_driver);
+end;
+$$;
+
+create or replace function public.apex_driver_save_profile(
+  p_token text,
+  p_driver_name text default null,
+  p_car_build jsonb default null,
+  p_stats jsonb default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_acc_id uuid;
+  v_driver public.apex_drivers;
+  v_clean_name text := nullif(btrim(coalesce(p_driver_name, '')), '');
+begin
+  select account_id into v_acc_id
+  from public.apex_driver_sessions
+  where token = p_token and expires_at > now();
+
+  if not found then
+    raise exception 'Session expired. Please sign in again.';
+  end if;
+
+  update public.apex_drivers
+  set
+    driver_name = coalesce(left(v_clean_name, 28), driver_name),
+    car_build = coalesce(p_car_build, car_build),
+    races_started = coalesce((p_stats->>'racesStarted')::integer, races_started),
+    races_won = coalesce((p_stats->>'racesWon')::integer, races_won),
+    podiums = coalesce((p_stats->>'podiums')::integer, podiums),
+    dnfs = coalesce((p_stats->>'dnfs')::integer, dnfs),
+    laps_completed = coalesce((p_stats->>'lapsCompleted')::integer, laps_completed),
+    best_lap_ms = case
+      when p_stats is not null and p_stats ? 'bestLapMs' then nullif((p_stats->>'bestLapMs')::integer, 0)
+      else best_lap_ms
+    end,
+    recent_races = coalesce(p_stats->'recentRaces', recent_races)
+  where id = v_acc_id
+  returning * into v_driver;
+
+  return to_jsonb(v_driver);
+end;
+$$;
+
+create or replace function public.apex_driver_logout(p_token text)
+returns void
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+begin
+  delete from public.apex_driver_sessions where token = p_token;
+end;
+$$;
+
+grant execute on function public.apex_driver_register(text, text, jsonb) to anon, authenticated;
+grant execute on function public.apex_driver_login(text, text) to anon, authenticated;
+grant execute on function public.apex_driver_get_me(text) to anon, authenticated;
+grant execute on function public.apex_driver_save_profile(text, text, jsonb, jsonb) to anon, authenticated;
+grant execute on function public.apex_driver_logout(text) to anon, authenticated;`;
+
+const CAR_BUILD_KEYS = [
+  "engineId", "frontWingId", "aeroId", "sidepodId", "floorId", "suspensionId", "brakesId", "diffId",
+  "gearRatioId", "rimId", "ersModeId", "armorId", "chassisFinishId",
+  "compound", "gearbox", "liveryId", "sessionMode", "specialCar"
+];
+
+export function sanitizeCarBuild(raw) {
+  if (!raw || typeof raw !== "object") return {};
+  const out = {};
+  for (const k of CAR_BUILD_KEYS) {
+    if (typeof raw[k] === "string" && raw[k].trim()) {
+      out[k] = sanitizeText(raw[k], "", 40);
+    } else if (raw[k] === null && k === "specialCar") {
+      out[k] = null;
+    }
+  }
+  if (raw.totalLaps !== undefined) {
+    const laps = Math.round(Number(raw.totalLaps));
+    if (Number.isFinite(laps) && laps >= 1 && laps <= 50) out.totalLaps = laps;
+  }
+  return out;
+}
 
 function normalizeRecentRace(r) {
   return {
     circuitId: ALLOWED_CIRCUITS.has(r?.circuitId) ? r.circuitId : "monza",
     circuitName: sanitizeText(r?.circuitName, "Circuit", 32),
     sessionMode: ALLOWED_MODES.has(r?.sessionMode) ? r.sessionMode : "race",
-    position: Math.max(1, Math.min(24, Math.round(Number(r?.position) || 1))),
-    laps: Math.max(0, Math.min(99, Math.round(Number(r?.laps) || 0))),
+    position: Math.max(1, Math.round(Number(r?.position) || 1)),
+    laps: Math.max(0, Math.min(999, Math.round(Number(r?.laps) || 0))),
     bestLapMs: Number.isFinite(Number(r?.bestLapMs)) && Number(r.bestLapMs) > 0 ? Math.round(Number(r.bestLapMs)) : null,
     carLabel: sanitizeText(r?.carLabel, "F1 Chassis", 40),
     wipedOut: Boolean(r?.wipedOut),
@@ -413,7 +638,10 @@ export function normalizeDriverStatsPayload(raw) {
   const best = Number(raw?.bestLapMs ?? raw?.best_lap_ms);
   const recentRaw = Array.isArray(raw?.recentRaces ?? raw?.recent_races) ? (raw.recentRaces ?? raw.recent_races) : [];
   return {
-    driverName: sanitizeText(raw?.driverName ?? raw?.driver_name, "Driver 1", 28),
+    id: typeof raw?.id === "string" ? raw.id : null,
+    username: sanitizeText(raw?.username, "", 28),
+    driverName: sanitizeText(raw?.driverName ?? raw?.driver_name ?? raw?.username, "Driver 1", 28),
+    carBuild: sanitizeCarBuild(raw?.carBuild ?? raw?.car_build),
     racesStarted: Math.max(0, Math.round(Number(raw?.racesStarted ?? raw?.races_started) || 0)),
     racesWon: Math.max(0, Math.round(Number(raw?.racesWon ?? raw?.races_won) || 0)),
     podiums: Math.max(0, Math.round(Number(raw?.podiums) || 0)),
@@ -424,111 +652,98 @@ export function normalizeDriverStatsPayload(raw) {
   };
 }
 
-function sanitizeEmail(raw) {
+function sanitizeUsername(raw) {
   if (typeof raw !== "string") return "";
-  const clean = raw.trim().toLowerCase().slice(0, 120);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) return "";
-  return clean;
-}
-
-async function ensureDriverProfile(user, fallbackName = "Driver 1") {
-  if (!client || !user?.id) return { profile: null, error: null };
-  const safeName = sanitizeText(user.user_metadata?.driver_name || fallbackName, "Driver 1", 28);
-  const { data: existing, error: selErr } = await client
-    .from("apex_drivers")
-    .select("*")
-    .eq("id", user.id)
-    .maybeSingle();
-  if (selErr) return { profile: null, error: selErr };
-  if (existing) return { profile: normalizeDriverStatsPayload(existing), error: null };
-
-  const { data: created, error: insErr } = await client
-    .from("apex_drivers")
-    .insert({ id: user.id, driver_name: safeName })
-    .select()
-    .single();
-  if (insErr) return { profile: null, error: insErr };
-  return { profile: normalizeDriverStatsPayload(created), error: null };
+  return raw.replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, 28);
 }
 
 export async function getCurrentDriverSession() {
   if (!client) return { user: null, profile: null, error: null, notConfigured: true };
-  const { data, error } = await client.auth.getUser();
-  if (error || !data?.user) return { user: null, profile: null, error: null, notConfigured: false };
-  const { profile, error: profErr } = await ensureDriverProfile(data.user);
-  return { user: data.user, profile, error: profErr, notConfigured: false };
+  if (!driverSessionToken) return { user: null, profile: null, error: null, notConfigured: false };
+  const { data, error } = await client.rpc("apex_driver_get_me", { p_token: driverSessionToken });
+  if (error || !data) {
+    driverSessionToken = "";
+    return { user: null, profile: null, error: null, notConfigured: false };
+  }
+  const profile = normalizeDriverStatsPayload(data);
+  return { user: { id: profile.id, username: profile.username }, profile, error: null, notConfigured: false };
 }
 
-export async function signInDriver({ email, password }) {
+export async function signInDriver({ username, password }) {
   if (!client) return { user: null, profile: null, error: new Error("Supabase is not configured."), notConfigured: true };
-  const cleanEmail = sanitizeEmail(email);
-  if (!cleanEmail) return { user: null, profile: null, error: new Error("Enter a valid email address."), notConfigured: false };
-  if (typeof password !== "string" || password.length < 6) {
-    return { user: null, profile: null, error: new Error("Password must be at least 6 characters."), notConfigured: false };
+  const cleanUser = sanitizeUsername(username);
+  if (cleanUser.length < 2) {
+    return { user: null, profile: null, error: new Error("Username must be at least 2 characters."), notConfigured: false };
   }
-  const { data, error } = await client.auth.signInWithPassword({ email: cleanEmail, password });
-  if (error) return { user: null, profile: null, error, notConfigured: false };
-  const { profile, error: profErr } = await ensureDriverProfile(data.user);
-  return { user: data.user, profile, error: profErr, notConfigured: false };
-}
-
-export async function signUpDriver({ email, password, driverName }) {
-  if (!client) return { user: null, profile: null, error: new Error("Supabase is not configured."), notConfigured: true };
-  const cleanEmail = sanitizeEmail(email);
-  if (!cleanEmail) return { user: null, profile: null, error: new Error("Enter a valid email address."), notConfigured: false };
-  if (typeof password !== "string" || password.length < 6) {
-    return { user: null, profile: null, error: new Error("Password must be at least 6 characters."), notConfigured: false };
+  if (typeof password !== "string" || password.length < 4) {
+    return { user: null, profile: null, error: new Error("Password must be at least 4 characters."), notConfigured: false };
   }
-  const safeName = sanitizeText(driverName, "Driver 1", 28);
-  const { data, error } = await client.auth.signUp({
-    email: cleanEmail,
-    password,
-    options: { data: { driver_name: safeName } },
+  const { data, error } = await client.rpc("apex_driver_login", {
+    p_username: cleanUser,
+    p_password: password,
   });
-  if (error) return { user: null, profile: null, error, needsEmailConfirm: false, notConfigured: false };
-  if (!data?.session || !data?.user) {
-    return { user: null, profile: null, error: null, needsEmailConfirm: true, notConfigured: false };
+  if (error) return { user: null, profile: null, error, notConfigured: false };
+  if (!data?.session_token || !data?.driver) {
+    return { user: null, profile: null, error: new Error("Invalid username or password."), notConfigured: false };
   }
-  const { profile, error: profErr } = await ensureDriverProfile(data.user, safeName);
-  return { user: data.user, profile, error: profErr, needsEmailConfirm: false, notConfigured: false };
+  driverSessionToken = data.session_token;
+  const profile = normalizeDriverStatsPayload(data.driver);
+  return { user: { id: profile.id, username: profile.username }, profile, error: null, notConfigured: false };
+}
+
+export async function signUpDriver({ username, password, carBuild }) {
+  if (!client) return { user: null, profile: null, error: new Error("Supabase is not configured."), notConfigured: true };
+  const cleanUser = sanitizeUsername(username);
+  if (cleanUser.length < 2) {
+    return { user: null, profile: null, error: new Error("Username must be at least 2 characters."), notConfigured: false };
+  }
+  if (typeof password !== "string" || password.length < 4) {
+    return { user: null, profile: null, error: new Error("Password must be at least 4 characters."), notConfigured: false };
+  }
+  const { data, error } = await client.rpc("apex_driver_register", {
+    p_username: cleanUser,
+    p_password: password,
+    p_car_build: sanitizeCarBuild(carBuild),
+  });
+  if (error) return { user: null, profile: null, error, notConfigured: false };
+  if (!data?.session_token || !data?.driver) {
+    return { user: null, profile: null, error: new Error("Unable to register driver."), notConfigured: false };
+  }
+  driverSessionToken = data.session_token;
+  const profile = normalizeDriverStatsPayload(data.driver);
+  return { user: { id: profile.id, username: profile.username }, profile, error: null, notConfigured: false };
 }
 
 export async function signOutDriver() {
-  if (!client) return { error: null };
-  const { error } = await client.auth.signOut();
+  const token = driverSessionToken;
+  driverSessionToken = "";
+  if (!client || !token) return { error: null };
+  const { error } = await client.rpc("apex_driver_logout", { p_token: token });
   return { error };
 }
 
-export async function updateDriverNameInDb(userId, driverName) {
-  if (!client || !userId) return { profile: null, error: null, notConfigured: !client };
-  const safeName = sanitizeText(driverName, "Driver 1", 28);
-  const { data, error } = await client
-    .from("apex_drivers")
-    .update({ driver_name: safeName })
-    .eq("id", userId)
-    .select()
-    .single();
+export async function saveDriverProfileInDb({ driverName, carBuild, stats } = {}) {
+  if (!client || !driverSessionToken) return { profile: null, error: null, notConfigured: !client };
+  const normStats = stats ? normalizeDriverStatsPayload(stats) : null;
+  const { data, error } = await client.rpc("apex_driver_save_profile", {
+    p_token: driverSessionToken,
+    p_driver_name: driverName ? sanitizeText(driverName, "Driver 1", 28) : null,
+    p_car_build: carBuild ? sanitizeCarBuild(carBuild) : null,
+    p_stats: normStats
+      ? {
+          racesStarted: normStats.racesStarted,
+          racesWon: normStats.racesWon,
+          podiums: normStats.podiums,
+          dnfs: normStats.dnfs,
+          lapsCompleted: normStats.lapsCompleted,
+          bestLapMs: normStats.bestLapMs,
+          recentRaces: normStats.recentRaces,
+        }
+      : null,
+  });
   return { profile: data ? normalizeDriverStatsPayload(data) : null, error, notConfigured: false };
 }
 
-export async function saveDriverStatsInDb(userId, stats) {
-  if (!client || !userId || !stats) return { profile: null, error: null, notConfigured: !client };
-  const norm = normalizeDriverStatsPayload(stats);
-  const { data, error } = await client
-    .from("apex_drivers")
-    .update({
-      driver_name: norm.driverName,
-      races_started: norm.racesStarted,
-      races_won: norm.racesWon,
-      podiums: norm.podiums,
-      dnfs: norm.dnfs,
-      laps_completed: norm.lapsCompleted,
-      best_lap_ms: norm.bestLapMs,
-      recent_races: norm.recentRaces,
-    })
-    .eq("id", userId)
-    .select()
-    .single();
-  return { profile: data ? normalizeDriverStatsPayload(data) : null, error, notConfigured: false };
-}
+export const APEX_FULL_SQL = `${APEX_MATCHES_SQL}\n\n${APEX_DRIVERS_SQL}`;
+
 
