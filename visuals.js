@@ -5,6 +5,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 
 function makeCanvas(w, h) {
   const c = document.createElement('canvas');
@@ -592,19 +593,25 @@ export function createSharedCarGeos() {
   const paintGeo = mergeGeometries([
     tub,
     prep(new THREE.BoxGeometry(0.26, 0.11, 1.12), 0, 0.24, -2.18, 0.1, 0, 0),
-    prep(new THREE.BoxGeometry(0.48, 0.27, 1.48), -0.49, 0.38, 0.26, 0, 0.12, 0),
-    prep(new THREE.BoxGeometry(0.48, 0.27, 1.48), 0.49, 0.38, 0.26, 0, -0.12, 0),
-    prep(new THREE.BoxGeometry(0.32, 0.18, 1.15), -0.45, 0.25, 0.35, 0, 0.1, 0),
-    prep(new THREE.BoxGeometry(0.32, 0.18, 1.15), 0.45, 0.25, 0.35, 0, -0.1, 0),
     prep(new THREE.BoxGeometry(0.28, 0.22, 0.92), -0.34, 0.31, 1.16, 0, -0.19, 0),
     prep(new THREE.BoxGeometry(0.28, 0.22, 0.92), 0.34, 0.31, 1.16, 0, 0.19, 0),
-    prep(new THREE.BoxGeometry(0.045, 0.3, 0.56), -0.98, 0.25, -2.5),
-    prep(new THREE.BoxGeometry(0.045, 0.3, 0.56), 0.98, 0.25, -2.5),
     prep(new THREE.BoxGeometry(0.045, 0.58, 0.52), -0.54, 0.72, 2.28),
     prep(new THREE.BoxGeometry(0.045, 0.58, 0.52), 0.54, 0.72, 2.28),
     prep(new THREE.BoxGeometry(0.14, 0.06, 0.08), -0.44, 0.62, -0.46),
     prep(new THREE.BoxGeometry(0.14, 0.06, 0.08), 0.44, 0.62, -0.46),
   ], false);
+
+  const sidepodPaintGeo = mergeGeometries([
+    prep(new THREE.BoxGeometry(0.48, 0.27, 1.48), 0, 0.38, 0.26, 0, 0, 0),
+    prep(new THREE.BoxGeometry(0.32, 0.18, 1.15), -0.02, 0.25, 0.35, 0, 0, 0),
+  ], false);
+  const sidepodCarbonGeo = mergeGeometries([
+    prep(new THREE.BoxGeometry(0.34, 0.2, 0.08), 0.02, 0.39, -0.45),
+    prep(new THREE.BoxGeometry(0.22, 0.03, 0.16), 0.02, 0.52, -0.08, -0.08, 0, 0),
+    prep(new THREE.BoxGeometry(0.22, 0.03, 0.16), 0.02, 0.51, 0.16, -0.08, 0, 0),
+    prep(new THREE.BoxGeometry(0.22, 0.03, 0.16), 0.02, 0.50, 0.40, -0.08, 0, 0),
+  ], false);
+  const sidepodAccentGeo = prep(new THREE.BoxGeometry(0.06, 0.05, 1.32), 0.19, 0.48, 0.25);
 
   const haloCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-0.28, 0.58, 0.26),
@@ -620,12 +627,9 @@ export function createSharedCarGeos() {
     prep(new THREE.BoxGeometry(0.04, 0.12, 2.24), 0.84, 0.15, 0.52),
     prep(new THREE.BoxGeometry(0.035, 0.15, 0.44), -0.68, 0.19, -0.58, 0, -0.22, 0),
     prep(new THREE.BoxGeometry(0.035, 0.15, 0.44), 0.68, 0.19, -0.58, 0, 0.22, 0),
-    prep(new THREE.BoxGeometry(1.98, 0.035, 0.36), 0, 0.135, -2.56),
     prep(new THREE.BoxGeometry(0.94, 0.038, 0.2), 0, 0.44, 2.22, 0.22, 0, 0),
     prep(new THREE.BoxGeometry(0.05, 0.48, 0.22), 0, 0.56, 2.22, 0.15, 0, 0),
     prep(new THREE.BoxGeometry(0.035, 0.38, 0.96), 0, 0.81, 1.08, -0.18, 0, 0),
-    prep(new THREE.BoxGeometry(0.34, 0.2, 0.08), -0.52, 0.39, -0.45, 0, 0.11, 0),
-    prep(new THREE.BoxGeometry(0.34, 0.2, 0.08), 0.52, 0.39, -0.45, 0, -0.11, 0),
     prep(new THREE.BoxGeometry(0.03, 0.18, 0.4), -0.34, 0.19, 2.12, -0.25, 0, 0),
     prep(new THREE.BoxGeometry(0.03, 0.18, 0.4), 0, 0.19, 2.12, -0.25, 0, 0),
     prep(new THREE.BoxGeometry(0.03, 0.18, 0.4), 0.34, 0.19, 2.12, -0.25, 0, 0),
@@ -645,12 +649,8 @@ export function createSharedCarGeos() {
 
   const accentGeo = mergeGeometries([
     prep(new THREE.BoxGeometry(0.24, 0.05, 0.44), 0, 0.22, -2.54, 0.08, 0, 0),
-    prep(new THREE.BoxGeometry(0.06, 0.05, 1.32), -0.68, 0.48, 0.25, 0, 0.1, 0),
-    prep(new THREE.BoxGeometry(0.06, 0.05, 1.32), 0.68, 0.48, 0.25, 0, -0.1, 0),
     prep(new THREE.BoxGeometry(0.38, 0.045, 0.07), 0, 1.05, 0.44),
     prep(new THREE.BoxGeometry(0.08, 0.08, 0.12), 0, 1.0, 0.44),
-    prep(new THREE.BoxGeometry(0.06, 0.03, 0.28), -0.99, 0.28, -2.48, 0.12, 0, 0),
-    prep(new THREE.BoxGeometry(0.06, 0.03, 0.28), 0.99, 0.28, -2.48, 0.12, 0, 0),
   ], false);
 
   const chromeGeo = mergeGeometries([
@@ -675,8 +675,13 @@ export function createSharedCarGeos() {
   helmetGeo.translate(0, 0.57, 0.02);
   const visorGeo = new THREE.CylinderGeometry(0.148, 0.148, 0.07, 14, 1, true, Math.PI * 0.72, Math.PI * 0.56);
   visorGeo.translate(0, 0.58, 0.02);
+  const frontMainGeo = new THREE.BoxGeometry(1.98, 0.035, 0.36);
   const frontFlapGeo = new THREE.BoxGeometry(1.9, 0.034, 0.25);
   frontFlapGeo.rotateX(0.16);
+  const frontEndplateGeo = new THREE.BoxGeometry(0.045, 0.31, 0.56);
+  const frontCascadeGeo = new THREE.BoxGeometry(0.66, 0.028, 0.16);
+  const frontTipGeo = new THREE.BoxGeometry(0.06, 0.03, 0.28);
+  frontTipGeo.rotateX(0.12);
   const rearMainGeo = new THREE.BoxGeometry(1.06, 0.04, 0.28);
   rearMainGeo.rotateX(0.18);
   const drsGeo = new THREE.BoxGeometry(1.03, 0.032, 0.22);
@@ -1027,6 +1032,9 @@ export function createSharedCarGeos() {
 
   return {
     paintGeo,
+    sidepodPaintGeo,
+    sidepodCarbonGeo,
+    sidepodAccentGeo,
     carbonGeo,
     accentGeo,
     chromeGeo,
@@ -1041,7 +1049,11 @@ export function createSharedCarGeos() {
     wheelDialGeo,
     helmetGeo,
     visorGeo,
+    frontMainGeo,
     frontFlapGeo,
+    frontEndplateGeo,
+    frontCascadeGeo,
+    frontTipGeo,
     rearMainGeo,
     drsGeo,
     floorEdgeGeo,
@@ -1056,6 +1068,9 @@ export function createSharedCarGeos() {
     rearLightGeo,
     dispose: () => {
       paintGeo.dispose();
+      sidepodPaintGeo.dispose();
+      sidepodCarbonGeo.dispose();
+      sidepodAccentGeo.dispose();
       carbonGeo.dispose();
       accentGeo.dispose();
       chromeGeo.dispose();
@@ -1070,7 +1085,11 @@ export function createSharedCarGeos() {
       wheelDialGeo.dispose();
       helmetGeo.dispose();
       visorGeo.dispose();
+      frontMainGeo.dispose();
       frontFlapGeo.dispose();
+      frontEndplateGeo.dispose();
+      frontCascadeGeo.dispose();
+      frontTipGeo.dispose();
       rearMainGeo.dispose();
       drsGeo.dispose();
       floorEdgeGeo.dispose();
@@ -1088,7 +1107,9 @@ export function createSharedCarGeos() {
 }
 
 export function applyCarVisualConfig(car, livery, compound, specs, tex) {
-  const { aero, floor, susp, brk, rim, finish } = specs;
+  const { aero, frontWing, sidepod, floor, susp, brk, rim, finish } = specs;
+  const fw = frontWing || { spanScaleX: 1, chordScaleZ: 1, flapPitchRad: 0, endplateScaleY: 1, endplateCantRad: 0, showCascade: true };
+  const sp = sidepod || { widthScaleX: 1, showLouvers: true };
   const isTesla = Boolean(specs.isTeslaRoadster);
   car.isTesla = isTesla;
   if (car.f1BodyGroup) car.f1BodyGroup.visible = !isTesla;
@@ -1128,13 +1149,36 @@ export function applyCarVisualConfig(car, livery, compound, specs, tex) {
   car.leftFloorEdge.scale.set(floor.edgeScaleX, 1, 1);
   car.rightFloorEdge.scale.set(floor.edgeScaleX, 1, 1);
 
+  if (car.leftSidepod && car.rightSidepod) {
+    car.leftSidepod.visible = !isTesla;
+    car.rightSidepod.visible = !isTesla;
+    car.leftSidepod.scale.set(sp.widthScaleX, 1, 1);
+    car.rightSidepod.scale.set(sp.widthScaleX, 1, 1);
+    if (car.sidepodLouvers) car.sidepodLouvers.forEach((m) => { m.visible = sp.showLouvers; });
+  }
+
   car.brakeMat.color.setHex(brk.rotorColor);
   car.brakeMat.metalness = brk.rotorMetalness;
 
-  car.baseFrontTilt = aero.wingTiltRad * 0.55;
+  car.baseFrontTilt = (aero.wingTiltRad * 0.25) + fw.flapPitchRad;
   car.frontFlap.visible = !isTesla;
-  car.frontFlap.rotation.set(car.baseFrontTilt, 0, 0);
-  car.frontFlap.scale.set(1, 1, aero.wingScaleZ);
+  car.frontFlap.scale.set(fw.spanScaleX, 1, fw.chordScaleZ);
+  if (car.frontUpperFlap) {
+    car.frontUpperFlap.rotation.set(car.baseFrontTilt, 0, 0);
+  }
+  if (car.frontEndplateL && car.frontEndplateR) {
+    car.frontEndplateL.scale.set(1, fw.endplateScaleY, 1);
+    car.frontEndplateR.scale.set(1, fw.endplateScaleY, 1);
+    car.frontEndplateL.rotation.z = -fw.endplateCantRad;
+    car.frontEndplateR.rotation.z = fw.endplateCantRad;
+  }
+  if (car.frontCascadeL && car.frontCascadeR) {
+    car.frontCascadeL.visible = fw.showCascade;
+    car.frontCascadeR.visible = fw.showCascade;
+    car.frontCascadeL.rotation.x = car.baseFrontTilt * 1.15;
+    car.frontCascadeR.rotation.x = car.baseFrontTilt * 1.15;
+  }
+
   car.rearWingGroup.visible = !isTesla;
   car.rearWingGroup.rotation.x = aero.wingTiltRad;
   car.rearWingGroup.scale.set(1, 1, aero.wingScaleZ);
@@ -1259,6 +1303,24 @@ export function spawnCarInstance(geos, livery, compound, specs, tex) {
     castMesh(geos.accentGeo, accentMat),
     castMesh(geos.chromeGeo, chromeMat)
   );
+  const sidepodLouvers = [];
+  const mkSidepod = (side) => {
+    const sg = new THREE.Group();
+    sg.position.set(side * 0.49, 0, 0);
+    sg.rotation.y = -side * 0.12;
+    sg.add(castMesh(geos.sidepodPaintGeo, paintMat));
+    const spCarb = castMesh(geos.sidepodCarbonGeo, carbonMat);
+    sg.add(spCarb);
+    sidepodLouvers.push(spCarb);
+    const spAcc = castMesh(geos.sidepodAccentGeo, accentMat);
+    spAcc.scale.x = side;
+    if (side < 0) spAcc.position.x = -0.19;
+    sg.add(spAcc);
+    return sg;
+  };
+  const leftSidepod = mkSidepod(-1);
+  const rightSidepod = mkSidepod(1);
+  f1BodyGroup.add(leftSidepod, rightSidepod);
   chassis.add(f1BodyGroup);
 
   const teslaHeadMat = track(new THREE.MeshStandardMaterial({
@@ -1314,8 +1376,30 @@ export function spawnCarInstance(geos, livery, compound, specs, tex) {
   rightFloorEdge.position.set(0.88, 0.115, 0.45);
   chassis.add(leftFloorEdge, rightFloorEdge);
 
-  const frontFlap = castMesh(geos.frontFlapGeo, paintMat);
-  frontFlap.position.set(0, 0.18, -2.45);
+  const frontFlap = new THREE.Group();
+  frontFlap.position.set(0, 0.14, -2.54);
+  frontFlap.add(castMesh(geos.frontMainGeo, carbonMat));
+  const frontUpperFlap = castMesh(geos.frontFlapGeo, paintMat);
+  frontUpperFlap.position.set(0, 0.04, 0.09);
+  frontFlap.add(frontUpperFlap);
+  const frontCascadeL = castMesh(geos.frontCascadeGeo, accentMat);
+  frontCascadeL.position.set(-0.56, 0.085, 0.06);
+  const frontCascadeR = castMesh(geos.frontCascadeGeo, accentMat);
+  frontCascadeR.position.set(0.56, 0.085, 0.06);
+  frontFlap.add(frontCascadeL, frontCascadeR);
+  const frontEndplateL = new THREE.Group();
+  frontEndplateL.position.set(-0.98, 0.11, 0.04);
+  frontEndplateL.add(castMesh(geos.frontEndplateGeo, paintMat));
+  const tipL = castMesh(geos.frontTipGeo, accentMat);
+  tipL.position.set(-0.01, 0.03, 0.02);
+  frontEndplateL.add(tipL);
+  const frontEndplateR = new THREE.Group();
+  frontEndplateR.position.set(0.98, 0.11, 0.04);
+  frontEndplateR.add(castMesh(geos.frontEndplateGeo, paintMat));
+  const tipR = castMesh(geos.frontTipGeo, accentMat);
+  tipR.position.set(0.01, 0.03, 0.02);
+  frontEndplateR.add(tipR);
+  frontFlap.add(frontEndplateL, frontEndplateR);
   chassis.add(frontFlap);
 
   const rl = new THREE.Mesh(geos.rearLightGeo, rearLightMat);
@@ -1381,6 +1465,9 @@ export function spawnCarInstance(geos, livery, compound, specs, tex) {
     chassis,
     isTesla: false,
     f1BodyGroup,
+    leftSidepod,
+    rightSidepod,
+    sidepodLouvers,
     teslaBodyGroup,
     teslaGlassMesh,
     helmetGroup,
@@ -1391,6 +1478,11 @@ export function spawnCarInstance(geos, livery, compound, specs, tex) {
     rrHub,
     wheels,
     frontFlap,
+    frontUpperFlap,
+    frontEndplateL,
+    frontEndplateR,
+    frontCascadeL,
+    frontCascadeR,
     baseFrontTilt: 0,
     rearWingGroup,
     drsFlap,
@@ -1524,30 +1616,35 @@ export function buildTrackScene(circuit, tex) {
     const vC = (i * segLen) / 14;
     ru.push(0, vC, 1, vC);
 
+    const leftWall = s.leftWallDist ?? (hw + (s.isBridge ? 1.35 : 4.4));
+    const rightWall = s.rightWallDist ?? (hw + (s.isBridge ? 1.35 : 4.4));
+    const skirtPad = s.isBridge ? 0.28 : 1.35;
+    const skirtDrop = s.isBridge ? 0.65 : 2.35;
+
     const lIn = s.point.clone().addScaledVector(tmpR, -(hw - 0.05));
-    const lOut = s.point.clone().addScaledVector(tmpR, -(hw + 4.4));
-    const lSkirt = s.point.clone().addScaledVector(tmpR, -(hw + 5.7));
+    const lOut = s.point.clone().addScaledVector(tmpR, -(leftWall + 0.22));
+    const lSkirt = s.point.clone().addScaledVector(tmpR, -(leftWall + skirtPad));
     const rIn = s.point.clone().addScaledVector(tmpR, hw - 0.05);
-    const rOut = s.point.clone().addScaledVector(tmpR, hw + 4.4);
-    const rSkirt = s.point.clone().addScaledVector(tmpR, hw + 5.7);
+    const rOut = s.point.clone().addScaledVector(tmpR, rightWall + 0.22);
+    const rSkirt = s.point.clone().addScaledVector(tmpR, rightWall + skirtPad);
     dv.push(
-      lSkirt.x, lSkirt.y - 2.3, lSkirt.z,
-      lOut.x, lOut.y - 0.06, lOut.z,
+      lSkirt.x, lSkirt.y - skirtDrop, lSkirt.z,
+      lOut.x, lOut.y - 0.02, lOut.z,
       lIn.x, lIn.y + 0.02, lIn.z,
       rIn.x, rIn.y + 0.02, rIn.z,
-      rOut.x, rOut.y - 0.06, rOut.z,
-      rSkirt.x, rSkirt.y - 2.3, rSkirt.z,
+      rOut.x, rOut.y - 0.02, rOut.z,
+      rSkirt.x, rSkirt.y - skirtDrop, rSkirt.z,
       lIn.x, lIn.y - 0.65, lIn.z,
       rIn.x, rIn.y - 0.65, rIn.z
     );
     const vRun = (i * segLen) / 10;
     du.push(1, vRun, 0.72, vRun, 0, vRun, 0, vRun, 0.72, vRun, 1, vRun, 0.2, vRun, 0.2, vRun);
 
-    const ext = Math.min(Math.abs(s.curvature) * 160, 4.2);
-    const bL = s.point.clone().addScaledVector(s.right, -(hw + (s.isBridge ? 1.3 : 3.8 + (s.curvature > 0 ? ext : 0.6))));
-    const bR = s.point.clone().addScaledVector(s.right, hw + (s.isBridge ? 1.3 : 3.8 + (s.curvature < 0 ? ext : 0.6)));
-    blv.push(bL.x, bL.y - 2.2, bL.z, bL.x, bL.y + 1.15, bL.z);
-    brv.push(bR.x, bR.y - 2.2, bR.z, bR.x, bR.y + 1.15, bR.z);
+    const bL = s.point.clone().addScaledVector(tmpR, -leftWall);
+    const bR = s.point.clone().addScaledVector(tmpR, rightWall);
+    const wallBot = s.isBridge ? 0.75 : 2.2;
+    blv.push(bL.x, bL.y - wallBot, bL.z, bL.x, bL.y + 1.15, bL.z);
+    brv.push(bR.x, bR.y - wallBot, bR.z, bR.x, bR.y + 1.15, bR.z);
     flv.push(bL.x, bL.y + 1.15, bL.z, bL.x, bL.y + 2.85, bL.z);
     frv.push(bR.x, bR.y + 1.15, bR.z, bR.x, bR.y + 2.85, bR.z);
     const uB = (i * segLen) / 7;
@@ -1791,7 +1888,7 @@ export function buildTrackScene(circuit, tex) {
   }
   group.add(archGroup);
 
-  // Suzuka Iconic Illuminated Ferris Wheel Landmark
+  // Circuit-Specific Landmarks (Suzuka Ferris Wheel, Monaco Harbour & Tunnel, Silverstone Wing, Interlagos Lago)
   if (circuit.meta.id === 'suzuka') {
     const fwGrp = new THREE.Group();
     const sMid = samples[Math.floor(0.18 * N) % N];
@@ -1815,6 +1912,50 @@ export function buildTrackScene(circuit, tex) {
     legR.rotation.z = 0.26;
     fwGrp.add(fwRim, fwHub, legL, legR);
     group.add(fwGrp);
+  } else if (circuit.meta.id === 'monaco') {
+    // Mediterranean Harbour Water & Seawall + Portier Tunnel Arches
+    const sea = new THREE.Mesh(
+      tg(new THREE.PlaneGeometry(980, 760)),
+      tm(new THREE.MeshPhysicalMaterial({ color: 0x0b4f7a, roughness: 0.14, metalness: 0.25, clearcoat: 0.85 }))
+    );
+    sea.rotation.x = -Math.PI / 2;
+    sea.position.set(360, -0.35, 360);
+    group.add(sea);
+
+    const tunMat = tm(new THREE.MeshStandardMaterial({ color: 0x1e2530, roughness: 0.65, metalness: 0.2 }));
+    const tunStripMat = tm(new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfde047, emissiveIntensity: 1.4 }));
+    for (let k = Math.floor(0.45 * N); k <= Math.floor(0.54 * N); k += 4) {
+      const ts = samples[k % N];
+      const ag = new THREE.Group();
+      ag.position.copy(ts.point);
+      ag.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), ts.tangent.clone().setY(0).normalize());
+      const archRoof = new THREE.Mesh(tg(new THREE.BoxGeometry((hw + 4.4) * 2, 0.7, 8.2)), tunMat);
+      archRoof.position.set(0, 6.2, 0);
+      const archWallL = new THREE.Mesh(tg(new THREE.BoxGeometry(0.9, 6.4, 8.2)), tunMat);
+      archWallL.position.set(-(hw + 4.1), 3.1, 0);
+      const archWallR = new THREE.Mesh(tg(new THREE.BoxGeometry(0.9, 6.4, 8.2)), tunMat);
+      archWallR.position.set(hw + 4.1, 3.1, 0);
+      const lamp = new THREE.Mesh(tg(new THREE.BoxGeometry(2.6, 0.18, 4.4)), tunStripMat);
+      lamp.position.set(0, 5.75, 0);
+      ag.add(archRoof, archWallL, archWallR, lamp);
+      group.add(ag);
+    }
+  } else if (circuit.meta.id === 'silverstone') {
+    const wingRoof = new THREE.Mesh(
+      tg(new THREE.BoxGeometry(16, 0.7, 140)),
+      tm(new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.55, roughness: 0.3 }))
+    );
+    wingRoof.position.set(-(hw + 14.5), 7.45, -18);
+    wingRoof.rotation.z = -0.09;
+    archGroup.add(wingRoof);
+  } else if (circuit.meta.id === 'interlagos') {
+    const lake = new THREE.Mesh(
+      tg(new THREE.CircleGeometry(180, 32)),
+      tm(new THREE.MeshPhysicalMaterial({ color: 0x134e6f, roughness: 0.18, metalness: 0.2 }))
+    );
+    lake.rotation.x = -Math.PI / 2;
+    lake.position.set(-590, -2.5, 40);
+    group.add(lake);
   }
 
   // Over-Track Sponsor Bridges
@@ -1963,6 +2104,206 @@ export function buildTrackScene(circuit, tex) {
 }
 
 // ============================================================================
+// 3D F1 PIT GARAGE SHOWROOM (TURNTABLE, SOFTBOX RIG, TYRE RACKS & TELEMETRY WALL)
+// ============================================================================
+export function buildGarageScene(tex, isSoft = false) {
+  const group = new THREE.Group();
+  const geos = [];
+  const mats = [];
+  const texs = [];
+  const tg = (g) => { geos.push(g); return g; };
+  const tm = (m) => { mats.push(m); return m; };
+  const tt = (t) => { texs.push(t); return t; };
+
+  // Procedural Garage Floor Epoxy & Pit-Box Markings Texture
+  const [gfC, gfX] = makeCanvas(512, 512);
+  gfX.fillStyle = '#151922';
+  gfX.fillRect(0, 0, 512, 512);
+  gfX.strokeStyle = 'rgba(255,255,255,0.05)';
+  gfX.lineWidth = 2;
+  for (let p = 0; p <= 512; p += 64) {
+    gfX.beginPath(); gfX.moveTo(p, 0); gfX.lineTo(p, 512); gfX.stroke();
+    gfX.beginPath(); gfX.moveTo(0, p); gfX.lineTo(512, p); gfX.stroke();
+  }
+  gfX.strokeStyle = 'rgba(225, 6, 0, 0.45)';
+  gfX.lineWidth = 6;
+  gfX.strokeRect(18, 18, 476, 476);
+  const gfTex = tt(new THREE.CanvasTexture(gfC));
+  gfTex.colorSpace = THREE.SRGBColorSpace;
+  gfTex.wrapS = THREE.RepeatWrapping;
+  gfTex.wrapT = THREE.RepeatWrapping;
+  gfTex.repeat.set(6, 6);
+
+  // Illuminated Back Wall Sign ("APEX FORMULA GARAGE")
+  const [signC, signX] = makeCanvas(1024, 160);
+  signX.fillStyle = '#0B0F17';
+  signX.fillRect(0, 0, 1024, 160);
+  signX.fillStyle = '#E10600';
+  signX.fillRect(0, 146, 1024, 14);
+  signX.fillStyle = '#F8FAFC';
+  signX.font = 'bold 64px sans-serif';
+  signX.textAlign = 'center';
+  signX.textBaseline = 'middle';
+  signX.fillText('APEX  FORMULA  ·  TEAM  GARAGE', 512, 76);
+  const signTex = tt(new THREE.CanvasTexture(signC));
+  signTex.colorSpace = THREE.SRGBColorSpace;
+
+  // Telemetry Wall Monitor Screen
+  const [monC, monX] = makeCanvas(512, 256);
+  monX.fillStyle = '#070B12';
+  monX.fillRect(0, 0, 512, 256);
+  monX.strokeStyle = '#1E293B';
+  monX.lineWidth = 4;
+  monX.strokeRect(8, 8, 496, 240);
+  monX.fillStyle = '#38BDF8';
+  monX.font = 'bold 20px monospace';
+  monX.fillText('AERO CFD · VENTURI PRESSURE MAP', 26, 42);
+  monX.strokeStyle = '#22C55E';
+  monX.lineWidth = 3;
+  monX.beginPath();
+  for (let x = 28; x <= 480; x += 14) {
+    const y = 135 + Math.sin(x * 0.04) * 32 + Math.cos(x * 0.09) * 18;
+    if (x === 28) monX.moveTo(x, y); else monX.lineTo(x, y);
+  }
+  monX.stroke();
+  monX.strokeStyle = '#EF4444';
+  monX.beginPath();
+  for (let x = 28; x <= 480; x += 14) {
+    const y = 182 + Math.cos(x * 0.05) * 22;
+    if (x === 28) monX.moveTo(x, y); else monX.lineTo(x, y);
+  }
+  monX.stroke();
+  const monTex = tt(new THREE.CanvasTexture(monC));
+  monTex.colorSpace = THREE.SRGBColorSpace;
+
+  const floorMesh = new THREE.Mesh(
+    tg(new THREE.PlaneGeometry(34, 34)),
+    tm(new THREE.MeshStandardMaterial({ map: gfTex, roughness: 0.38, metalness: 0.22 }))
+  );
+  floorMesh.rotation.x = -Math.PI / 2;
+  floorMesh.receiveShadow = true;
+  group.add(floorMesh);
+
+  // Motorized Circular Turntable Plinth (Top surface flush at y = 0.088m)
+  const plinthMat = tm(new THREE.MeshStandardMaterial({ color: 0x2a313d, metalness: 0.85, roughness: 0.24 }));
+  const plinthMesh = new THREE.Mesh(tg(new THREE.CylinderGeometry(3.55, 3.72, 0.08, 48)), plinthMat);
+  plinthMesh.position.y = 0.04;
+  plinthMesh.receiveShadow = true;
+  group.add(plinthMesh);
+
+  const deckMat = tm(new THREE.MeshStandardMaterial({ map: tex.carbon, color: 0x3b4250, metalness: 0.35, roughness: 0.32 }));
+  const deckMesh = new THREE.Mesh(tg(new THREE.CylinderGeometry(3.26, 3.26, 0.016, 48)), deckMat);
+  deckMesh.position.y = 0.08;
+  deckMesh.receiveShadow = true;
+  group.add(deckMesh);
+
+  const accentLedMat = tm(new THREE.MeshStandardMaterial({ color: 0xe10600, emissive: 0xe10600, emissiveIntensity: 1.55, roughness: 0.2 }));
+  const ringLed = new THREE.Mesh(tg(new THREE.TorusGeometry(3.41, 0.024, 10, 64)), accentLedMat);
+  ringLed.rotation.x = Math.PI / 2;
+  ringLed.position.y = 0.085;
+  group.add(ringLed);
+
+  // Pit Bay Walls & Ribbed Carbon Pillars
+  const wallMat = tm(new THREE.MeshStandardMaterial({ color: 0x11151d, roughness: 0.72, metalness: 0.22 }));
+  const pillarMat = tm(new THREE.MeshStandardMaterial({ color: 0x1b2230, roughness: 0.45, metalness: 0.55 }));
+  const backWall = new THREE.Mesh(tg(new THREE.BoxGeometry(24, 7.6, 0.4)), wallMat);
+  backWall.position.set(0, 3.8, -8.8);
+  backWall.receiveShadow = true;
+  const leftWall = new THREE.Mesh(tg(new THREE.BoxGeometry(0.4, 7.6, 22)), wallMat);
+  leftWall.position.set(-10.8, 3.8, 0.5);
+  leftWall.receiveShadow = true;
+  const rightWall = new THREE.Mesh(tg(new THREE.BoxGeometry(0.4, 7.6, 22)), wallMat);
+  rightWall.position.set(10.8, 3.8, 0.5);
+  rightWall.receiveShadow = true;
+  const ceiling = new THREE.Mesh(tg(new THREE.PlaneGeometry(24, 24)), wallMat);
+  ceiling.rotation.x = Math.PI / 2;
+  ceiling.position.set(0, 7.4, 0.5);
+  group.add(backWall, leftWall, rightWall, ceiling);
+
+  for (let px = -9; px <= 9; px += 4.5) {
+    const pil = new THREE.Mesh(tg(new THREE.BoxGeometry(0.45, 7.4, 0.45)), pillarMat);
+    pil.position.set(px, 3.7, -8.45);
+    group.add(pil);
+    const strip = new THREE.Mesh(tg(new THREE.BoxGeometry(0.08, 5.2, 0.08)), accentLedMat);
+    strip.position.set(px, 3.4, -8.2);
+    group.add(strip);
+  }
+
+  // Garage Header Sign & Telemetry Display Screens
+  const signMesh = new THREE.Mesh(
+    tg(new THREE.PlaneGeometry(9.6, 1.5)),
+    tm(new THREE.MeshStandardMaterial({ map: signTex, emissiveMap: signTex, emissive: 0xffffff, emissiveIntensity: 0.75, roughness: 0.35 }))
+  );
+  signMesh.position.set(0, 5.3, -8.45);
+  group.add(signMesh);
+
+  const monMat = tm(new THREE.MeshStandardMaterial({ map: monTex, emissiveMap: monTex, emissive: 0xffffff, emissiveIntensity: 0.65, roughness: 0.25 }));
+  for (const sx of [-5.2, 5.2]) {
+    const scr = new THREE.Mesh(tg(new THREE.PlaneGeometry(3.4, 1.7)), monMat);
+    scr.position.set(sx, 2.7, -8.45);
+    group.add(scr);
+  }
+
+  // Team Pit Tool Chests & Stacked Pirelli Tyre Racks on Left/Right Pit Bays
+  const cabMat = tm(new THREE.MeshStandardMaterial({ color: 0x1e242f, metalness: 0.7, roughness: 0.34 }));
+  const rackMat = tm(new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.85, roughness: 0.28 }));
+  const tyreGeo = tg(new THREE.TorusGeometry(0.28, 0.11, 10, 20));
+  const tyreMat = tm(new THREE.MeshStandardMaterial({ color: 0x16181e, roughness: 0.85 }));
+  for (const side of [-1, 1]) {
+    const cab = new THREE.Mesh(tg(new THREE.BoxGeometry(1.1, 1.35, 3.4)), cabMat);
+    cab.position.set(side * 9.5, 0.675, -4.5);
+    cab.castShadow = true;
+    const rackFrame = new THREE.Mesh(tg(new THREE.BoxGeometry(0.85, 2.6, 4.6)), rackMat);
+    rackFrame.position.set(side * 9.7, 1.3, 1.2);
+    group.add(cab, rackFrame);
+    for (let row = 0; row < 2; row++) {
+      for (let t = 0; t < 6; t++) {
+        const ty = new THREE.Mesh(tyreGeo, tyreMat);
+        ty.rotation.y = Math.PI / 2;
+        ty.position.set(side * 9.55, 0.82 + row * 1.15, -0.6 + t * 0.72);
+        group.add(ty);
+      }
+    }
+  }
+
+  // Overhead Softbox LED Light Rig Banks
+  const trussMat = tm(new THREE.MeshStandardMaterial({ color: 0x161b24, metalness: 0.8, roughness: 0.3 }));
+  const softDiffuserMat = tm(new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xeaf4ff, emissiveIntensity: 1.55 }));
+  for (const zBank of [-2.4, 0, 2.4]) {
+    const housing = new THREE.Mesh(tg(new THREE.BoxGeometry(6.8, 0.22, 0.95)), trussMat);
+    housing.position.set(0, 5.55, zBank);
+    const diffuser = new THREE.Mesh(tg(new THREE.PlaneGeometry(6.4, 0.72)), softDiffuserMat);
+    diffuser.rotation.x = Math.PI / 2;
+    diffuser.position.set(0, 5.42, zBank);
+    group.add(housing, diffuser);
+  }
+
+  if (!isSoft) {
+    RectAreaLightUniformsLib.init();
+    const areaTop = new THREE.RectAreaLight(0xf5f9ff, 3.2, 7.2, 4.5);
+    areaTop.position.set(0, 5.2, 0);
+    areaTop.lookAt(0, 0, 0);
+    const areaFront = new THREE.RectAreaLight(0xe0f2fe, 1.9, 5.5, 2.2);
+    areaFront.position.set(0, 2.5, -5.6);
+    areaFront.lookAt(0, 0.5, 0);
+    group.add(areaTop, areaFront);
+  }
+
+  return {
+    group,
+    setAccentColor: (hex) => {
+      accentLedMat.color.set(hex || '#E10600');
+      accentLedMat.emissive.set(hex || '#E10600');
+    },
+    dispose: () => {
+      geos.forEach((g) => g.dispose());
+      mats.forEach((m) => m.dispose());
+      texs.forEach((t) => t.dispose());
+    },
+  };
+}
+
+// ============================================================================
 // SCENE LIGHTING RIG, CAR-TRACKING SHADOWS & SELECTIVE BLOOM COMPOSER
 // ============================================================================
 const _sunOff = new THREE.Vector3(140, 190, 95);
@@ -2004,6 +2345,16 @@ export function setupSceneLighting(scene, renderer, isSoft = false) {
     applyCircuitLighting: (meta) => {
       scene.background = new THREE.Color(meta.skyColor);
       scene.fog = new THREE.FogExp2(meta.fogColor, 0.00105);
+      hemi.color.setHex(0xaad0f5);
+      hemi.groundColor.setHex(0x384a2f);
+      sun.shadow.camera.near = 20;
+      sun.shadow.camera.far = 420;
+      const d = 46;
+      sun.shadow.camera.left = -d;
+      sun.shadow.camera.right = d;
+      sun.shadow.camera.top = d;
+      sun.shadow.camera.bottom = -d;
+      sun.shadow.camera.updateProjectionMatrix();
       if (meta.id === 'spa') {
         sun.color.setHex(0xf1f6ff);
         sun.intensity = 1.75;
@@ -2012,11 +2363,44 @@ export function setupSceneLighting(scene, renderer, isSoft = false) {
         sun.color.setHex(0xffe7cb);
         sun.intensity = 2.00;
         hemi.intensity = 0.68;
+      } else if (meta.id === 'silverstone') {
+        sun.color.setHex(0xf3f7ff);
+        sun.intensity = 1.82;
+        hemi.intensity = 0.74;
+      } else if (meta.id === 'monaco') {
+        sun.color.setHex(0xfff4df);
+        sun.intensity = 2.05;
+        hemi.intensity = 0.72;
+      } else if (meta.id === 'interlagos') {
+        sun.color.setHex(0xffe8c2);
+        sun.intensity = 2.02;
+        hemi.intensity = 0.70;
       } else {
         sun.color.setHex(0xfff0d4);
         sun.intensity = 1.95;
         hemi.intensity = 0.70;
       }
+    },
+    applyGarageLighting: () => {
+      scene.background = new THREE.Color('#090d14');
+      scene.fog = new THREE.FogExp2('#090d14', 0.015);
+      hemi.color.setHex(0xcbdcf7);
+      hemi.groundColor.setHex(0x181c24);
+      hemi.intensity = 0.85;
+      sun.color.setHex(0xfff8ee);
+      sun.intensity = 1.75;
+      sun.target.position.set(0, 0.4, 0);
+      sun.position.set(5.5, 9.5, 6.2);
+      if (!isSoft) {
+        sun.shadow.camera.near = 1;
+        sun.shadow.camera.far = 32;
+        sun.shadow.camera.left = -7;
+        sun.shadow.camera.right = 7;
+        sun.shadow.camera.top = 7;
+        sun.shadow.camera.bottom = -7;
+        sun.shadow.camera.updateProjectionMatrix();
+      }
+      rim.intensity = 0.55;
     },
     updateSunTarget: (targetPos) => {
       sun.target.position.copy(targetPos);
