@@ -55,8 +55,21 @@ function generateRoomCode(len = 6) {
   return code;
 }
 
+function sanitizeMaxPlayers(raw) {
+  if (raw === null || raw === undefined || raw === "") return null;
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.max(2, Math.min(100, n));
+}
+
+function sanitizeWagerCoins(raw) {
+  if (raw === null || raw === undefined || raw === "") return 0;
+  const n = Math.round(Number(raw));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 function normalizeDriverEntry(d) {
-  return {
+  const entry = {
     driverId: sanitizeText(d?.driverId, "drv-" + Math.random().toString(36).slice(2, 8), 28),
     driverName: sanitizeText(d?.driverName, "Driver 1", 32),
     driverCode: sanitizeText(d?.driverCode, "DRV", 6).toUpperCase(),
@@ -79,15 +92,76 @@ function normalizeDriverEntry(d) {
       : { leftWing: 100, rightWing: 100, chassis: 100, powerUnit: 100 },
     updatedAt: new Date().toISOString(),
   };
+  if (d?.roomMaxPlayers !== undefined) entry.roomMaxPlayers = sanitizeMaxPlayers(d.roomMaxPlayers);
+  if (d?.roomWagerCoins !== undefined) entry.roomWagerCoins = sanitizeWagerCoins(d.roomWagerCoins);
+  if (d?.roomIsPrivate !== undefined) entry.roomIsPrivate = Boolean(d.roomIsPrivate);
+  return entry;
 }
 
 function upsertParticipant(list, entry) {
   const arr = Array.isArray(list) ? list.map(normalizeDriverEntry) : [];
   const norm = normalizeDriverEntry(entry);
   const idx = arr.findIndex((p) => p.driverId === norm.driverId);
-  if (idx >= 0) arr[idx] = { ...arr[idx], ...norm, isHost: arr[idx].isHost || norm.isHost };
-  else arr.push(norm);
+  if (idx >= 0) {
+    const prev = arr[idx];
+    const merged = { ...prev, ...norm, isHost: prev.isHost || norm.isHost };
+    if (norm.roomMaxPlayers === undefined && prev.roomMaxPlayers !== undefined) merged.roomMaxPlayers = prev.roomMaxPlayers;
+    if (norm.roomWagerCoins === undefined && prev.roomWagerCoins !== undefined) merged.roomWagerCoins = prev.roomWagerCoins;
+    if (norm.roomIsPrivate === undefined && prev.roomIsPrivate !== undefined) merged.roomIsPrivate = prev.roomIsPrivate;
+    arr[idx] = merged;
+  } else {
+    arr.push(norm);
+  }
   return arr;
+}
+
+export function getMatchMaxPlayers(match) {
+  if (match && match.max_players !== undefined && match.max_players !== null) {
+    return sanitizeMaxPlayers(match.max_players);
+  }
+  const parts = Array.isArray(match?.participants) ? match.participants : [];
+  for (const p of parts) {
+    if (p && p.roomMaxPlayers !== undefined && p.roomMaxPlayers !== null) {
+      return sanitizeMaxPlayers(p.roomMaxPlayers);
+    }
+  }
+  return null;
+}
+
+export function getMatchWagerCoins(match) {
+  if (match && match.wager_coins !== undefined && match.wager_coins !== null) {
+    return sanitizeWagerCoins(match.wager_coins);
+  }
+  const parts = Array.isArray(match?.participants) ? match.participants : [];
+  for (const p of parts) {
+    if (p && p.roomWagerCoins !== undefined && p.roomWagerCoins !== null) {
+      return sanitizeWagerCoins(p.roomWagerCoins);
+    }
+  }
+  return 0;
+}
+
+export function getMatchIsPrivate(match) {
+  if (match && typeof match.is_private === "boolean") {
+    return match.is_private;
+  }
+  const parts = Array.isArray(match?.participants) ? match.participants : [];
+  for (const p of parts) {
+    if (p && typeof p.roomIsPrivate === "boolean") {
+      return p.roomIsPrivate;
+    }
+  }
+  return false;
+}
+
+function normalizeMatchRow(row) {
+  if (!row) return row;
+  return {
+    ...row,
+    max_players: getMatchMaxPlayers(row),
+    wager_coins: getMatchWagerCoins(row),
+    is_private: getMatchIsPrivate(row),
+  };
 }
 
 export const APEX_MATCHES_SQL = `create table if not exists public.apex_matches (
@@ -97,6 +171,9 @@ export const APEX_MATCHES_SQL = `create table if not exists public.apex_matches 
   circuit_id text not null check (circuit_id in ('monza', 'silverstone', 'monaco', 'spa', 'suzuka', 'interlagos')),
   session_mode text not null default 'race' check (session_mode in ('race', 'timetrial')),
   total_laps integer not null default 5 check (total_laps between 1 and 50),
+  max_players integer check (max_players is null or max_players between 2 and 100),
+  wager_coins integer not null default 0 check (wager_coins >= 0),
+  is_private boolean not null default false,
   status text not null default 'lobby' check (status in ('lobby', 'running', 'finished', 'cancelled')),
   started_at timestamptz,
   finished_at timestamptz,
@@ -111,6 +188,9 @@ export const APEX_MATCHES_SQL = `create table if not exists public.apex_matches 
 alter table public.apex_matches drop constraint if exists apex_matches_circuit_id_check;
 alter table public.apex_matches add constraint apex_matches_circuit_id_check
   check (circuit_id in ('monza', 'silverstone', 'monaco', 'spa', 'suzuka', 'interlagos'));
+alter table public.apex_matches add column if not exists max_players integer check (max_players is null or max_players between 2 and 100);
+alter table public.apex_matches add column if not exists wager_coins integer not null default 0 check (wager_coins >= 0);
+alter table public.apex_matches add column if not exists is_private boolean not null default false;
 
 create index if not exists idx_apex_matches_status_created
   on public.apex_matches (status, created_at desc);
@@ -173,24 +253,32 @@ export async function listApexMatches(limit = 20) {
   const safeLimit = Math.max(1, Math.min(50, Number(limit) || 20));
   const { data, error } = await client
     .from("apex_matches")
-    .select("id, room_code, host_name, circuit_id, session_mode, total_laps, status, started_at, finished_at, winner_name, best_lap_ms, participants, results, created_at, updated_at")
+    .select("*")
     .order("created_at", { ascending: false })
-    .limit(safeLimit);
-  return { data: data || [], error, notConfigured: false };
+    .limit(Math.min(100, safeLimit * 2));
+  const publicMatches = Array.isArray(data)
+    ? data.map(normalizeMatchRow).filter((m) => !m.is_private).slice(0, safeLimit)
+    : [];
+  return { data: publicMatches, error, notConfigured: false };
 }
 
-export async function createApexMatch({ hostName, circuitId, sessionMode, totalLaps, driver, initialStatus = "lobby" }) {
+export async function createApexMatch({ hostName, circuitId, sessionMode, totalLaps, maxPlayers = null, wagerCoins = 0, isPrivate = false, driver, initialStatus = "lobby" }) {
   if (!client) return { data: null, error: new Error("Supabase is not configured."), notConfigured: true };
   const safeCircuit = ALLOWED_CIRCUITS.has(circuitId) ? circuitId : "monza";
   const safeMode = ALLOWED_MODES.has(sessionMode) ? sessionMode : "race";
   const safeLaps = Math.max(1, Math.min(50, Math.round(Number(totalLaps) || 5)));
+  const safeMaxPlayers = sanitizeMaxPlayers(maxPlayers);
+  const safeWager = sanitizeWagerCoins(wagerCoins);
+  const safePrivate = Boolean(isPrivate);
   const safeStatus = ALLOWED_STATUSES.has(initialStatus) ? initialStatus : "lobby";
   const safeHost = sanitizeText(hostName, "Driver 1", 40);
-  const participants = driver ? [normalizeDriverEntry({ ...driver, isHost: true })] : [];
+  const participants = driver
+    ? [normalizeDriverEntry({ ...driver, isHost: true, roomMaxPlayers: safeMaxPlayers, roomWagerCoins: safeWager, roomIsPrivate: safePrivate })]
+    : [];
 
   for (let attempt = 0; attempt < 3; attempt++) {
     const roomCode = generateRoomCode(6);
-    const payload = {
+    const basePayload = {
       room_code: roomCode,
       host_name: safeHost,
       circuit_id: safeCircuit,
@@ -200,31 +288,70 @@ export async function createApexMatch({ hostName, circuitId, sessionMode, totalL
       started_at: safeStatus === "running" ? new Date().toISOString() : null,
       participants,
     };
-    const { data, error } = await client
+    const fullPayload = {
+      ...basePayload,
+      max_players: safeMaxPlayers,
+      wager_coins: safeWager,
+      is_private: safePrivate,
+    };
+    let { data, error } = await client
       .from("apex_matches")
-      .insert(payload)
+      .insert(fullPayload)
       .select()
       .single();
-    if (!error) return { data, error: null, notConfigured: false };
+    if (error && (error.code === "42703" || error.code === "PGRST204" || /column|schema cache/i.test(error.message || ""))) {
+      const retry = await client
+        .from("apex_matches")
+        .insert(basePayload)
+        .select()
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
+    if (!error) return { data: normalizeMatchRow(data), error: null, notConfigured: false };
     if (error.code !== "23505") return { data: null, error, notConfigured: false };
   }
   return { data: null, error: new Error("Failed to allocate unique room code."), notConfigured: false };
 }
 
-export async function joinApexMatch(roomCode, driver) {
-  if (!client) return { data: null, error: new Error("Supabase is not configured."), notConfigured: true };
+export async function joinApexMatch(roomCode, driver, { availableCoins = null } = {}) {
+  if (!client) return { data: null, error: new Error("Supabase is not configured."), notConfigured: true, wagerCharged: 0 };
   const code = sanitizeRoomCode(roomCode);
-  if (code.length < 4) return { data: null, error: new Error("Enter a valid room code."), notConfigured: false };
+  if (code.length < 4) return { data: null, error: new Error("Enter a valid room code."), notConfigured: false, wagerCharged: 0 };
 
   const { data: match, error: findErr } = await client
     .from("apex_matches")
     .select("*")
     .eq("room_code", code)
     .maybeSingle();
-  if (findErr) return { data: null, error: findErr, notConfigured: false };
-  if (!match) return { data: null, error: new Error(`No match found for code ${code}.`), notConfigured: false };
+  if (findErr) return { data: null, error: findErr, notConfigured: false, wagerCharged: 0 };
+  if (!match) return { data: null, error: new Error(`No match found for code ${code}.`), notConfigured: false, wagerCharged: 0 };
   if (match.status === "finished" || match.status === "cancelled") {
-    return { data: match, error: new Error(`Match ${code} is already ${match.status}.`), notConfigured: false };
+    return { data: normalizeMatchRow(match), error: new Error(`Match ${code} is already ${match.status}.`), notConfigured: false, wagerCharged: 0 };
+  }
+
+  const currentParticipants = Array.isArray(match.participants) ? match.participants : [];
+  const alreadyJoined = Boolean(driver?.driverId && currentParticipants.some((p) => p.driverId === driver.driverId));
+  const maxPlayers = getMatchMaxPlayers(match);
+  const wagerCoins = getMatchWagerCoins(match);
+
+  if (!alreadyJoined) {
+    if (maxPlayers !== null && currentParticipants.length >= maxPlayers) {
+      return {
+        data: normalizeMatchRow(match),
+        error: new Error(`Room ${code} is full (${currentParticipants.length}/${maxPlayers} players).`),
+        notConfigured: false,
+        wagerCharged: 0,
+      };
+    }
+    if (wagerCoins > 0 && availableCoins !== null && Number(availableCoins) < wagerCoins) {
+      return {
+        data: normalizeMatchRow(match),
+        error: new Error(`Room ${code} requires a ${wagerCoins.toLocaleString()} Coin wager (you have ${Math.max(0, Math.round(Number(availableCoins) || 0)).toLocaleString()} Coins).`),
+        notConfigured: false,
+        wagerCharged: 0,
+      };
+    }
   }
 
   const nextParticipants = upsertParticipant(match.participants, { ...driver, isHost: false });
@@ -234,7 +361,31 @@ export async function joinApexMatch(roomCode, driver) {
     .eq("id", match.id)
     .select()
     .single();
-  return { data, error, notConfigured: false };
+  return {
+    data: normalizeMatchRow(data),
+    error,
+    notConfigured: false,
+    wagerCharged: !error && !alreadyJoined ? wagerCoins : 0,
+  };
+}
+
+export async function leaveApexMatch(matchId, driverId) {
+  if (!client || !matchId || !driverId) return { data: null, error: null, notConfigured: !client };
+  const { data: existing, error: readErr } = await client
+    .from("apex_matches")
+    .select("participants, status")
+    .eq("id", matchId)
+    .maybeSingle();
+  if (readErr || !existing) return { data: null, error: readErr, notConfigured: false };
+  const current = Array.isArray(existing.participants) ? existing.participants : [];
+  const nextParticipants = current.filter((p) => p?.driverId !== driverId);
+  const { data, error } = await client
+    .from("apex_matches")
+    .update({ participants: nextParticipants })
+    .eq("id", matchId)
+    .select()
+    .single();
+  return { data: normalizeMatchRow(data), error, notConfigured: false };
 }
 
 export async function launchApexMatch(matchId, driverPatch) {
@@ -258,7 +409,7 @@ export async function launchApexMatch(matchId, driverPatch) {
     .eq("id", matchId)
     .select()
     .single();
-  return { data, error, notConfigured: false };
+  return { data: normalizeMatchRow(data), error, notConfigured: false };
 }
 
 export async function syncApexMatchDriver(matchId, driverPatch) {
@@ -269,7 +420,7 @@ export async function syncApexMatchDriver(matchId, driverPatch) {
     .eq("id", matchId)
     .maybeSingle();
   if (readErr || !existing) return { data: null, error: readErr, notConfigured: false };
-  if (existing.status === "cancelled") return { data: existing, error: null, notConfigured: false };
+  if (existing.status === "cancelled") return { data: normalizeMatchRow(existing), error: null, notConfigured: false };
   const nextParticipants = upsertParticipant(existing.participants, driverPatch);
   const { data, error } = await client
     .from("apex_matches")
@@ -277,61 +428,41 @@ export async function syncApexMatchDriver(matchId, driverPatch) {
     .eq("id", matchId)
     .select()
     .single();
-  return { data, error, notConfigured: false };
+  return { data: normalizeMatchRow(data), error, notConfigured: false };
 }
 
-export async function recordApexMatchResult({ matchId, hostName, circuitId, sessionMode, totalLaps, driverPatch, winnerName, bestLapMs, results }) {
+export async function recordApexMatchResult({ matchId, driverPatch, winnerName, bestLapMs, results }) {
   if (!client) return { data: null, error: null, notConfigured: true };
+  if (!matchId) return { data: null, error: null, notConfigured: false };
   const safeResults = Array.isArray(results) ? results : [];
   const safeWinner = sanitizeText(winnerName, "Driver", 40);
   const safeBest = Number.isFinite(Number(bestLapMs)) && Number(bestLapMs) > 0 ? Math.round(Number(bestLapMs)) : null;
 
-  if (matchId) {
-    const { data: existing } = await client
-      .from("apex_matches")
-      .select("participants, best_lap_ms")
-      .eq("id", matchId)
-      .maybeSingle();
-    const nextParticipants = driverPatch
-      ? upsertParticipant(existing?.participants, driverPatch)
-      : (existing?.participants || []);
-    const bestOfMatch = existing?.best_lap_ms && safeBest
-      ? Math.min(existing.best_lap_ms, safeBest)
-      : (safeBest || existing?.best_lap_ms || null);
-    const { data, error } = await client
-      .from("apex_matches")
-      .update({
-        status: "finished",
-        finished_at: new Date().toISOString(),
-        winner_name: safeWinner,
-        best_lap_ms: bestOfMatch,
-        participants: nextParticipants,
-        results: safeResults,
-      })
-      .eq("id", matchId)
-      .select()
-      .single();
-    return { data, error, notConfigured: false };
-  }
-
-  // Solo race history entry directly stored into apex_matches
-  const roomCode = generateRoomCode(6);
-  const payload = {
-    room_code: roomCode,
-    host_name: sanitizeText(hostName, "Driver 1", 40),
-    circuit_id: ALLOWED_CIRCUITS.has(circuitId) ? circuitId : "monza",
-    session_mode: ALLOWED_MODES.has(sessionMode) ? sessionMode : "race",
-    total_laps: Math.max(1, Math.min(50, Math.round(Number(totalLaps) || 5))),
-    status: "finished",
-    started_at: new Date().toISOString(),
-    finished_at: new Date().toISOString(),
-    winner_name: safeWinner,
-    best_lap_ms: safeBest,
-    participants: driverPatch ? [normalizeDriverEntry({ ...driverPatch, isHost: true })] : [],
-    results: safeResults,
-  };
-  const { data, error } = await client.from("apex_matches").insert(payload).select().single();
-  return { data, error, notConfigured: false };
+  const { data: existing } = await client
+    .from("apex_matches")
+    .select("participants, best_lap_ms")
+    .eq("id", matchId)
+    .maybeSingle();
+  const nextParticipants = driverPatch
+    ? upsertParticipant(existing?.participants, driverPatch)
+    : (existing?.participants || []);
+  const bestOfMatch = existing?.best_lap_ms && safeBest
+    ? Math.min(existing.best_lap_ms, safeBest)
+    : (safeBest || existing?.best_lap_ms || null);
+  const { data, error } = await client
+    .from("apex_matches")
+    .update({
+      status: "finished",
+      finished_at: new Date().toISOString(),
+      winner_name: safeWinner,
+      best_lap_ms: bestOfMatch,
+      participants: nextParticipants,
+      results: safeResults,
+    })
+    .eq("id", matchId)
+    .select()
+    .single();
+  return { data: normalizeMatchRow(data), error, notConfigured: false };
 }
 
 export function subscribeToApexMatch(matchId, onChange) {
@@ -342,7 +473,7 @@ export function subscribeToApexMatch(matchId, onChange) {
       "postgres_changes",
       { event: "UPDATE", schema: "public", table: "apex_matches", filter: `id=eq.${matchId}` },
       (payload) => {
-        if (payload?.new) onChange(payload.new);
+        if (payload?.new) onChange(normalizeMatchRow(payload.new));
       }
     )
     .subscribe();
