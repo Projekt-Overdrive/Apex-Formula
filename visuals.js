@@ -2842,4 +2842,3 @@ export function createAssistLineOverlay(scene) {
     },
   };
 }
-
