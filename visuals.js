@@ -2694,3 +2694,152 @@ export function createVisualFx(scene, tex) {
     },
   };
 }
+
+export function createAssistLineOverlay(scene) {
+  const N = 44;
+  const HALF_W = 0.78;
+  const [cC, cX] = makeCanvas(64, 128);
+  cX.clearRect(0, 0, 64, 128);
+  // Subtle edge guide rails
+  cX.fillStyle = 'rgba(255,255,255,0.42)';
+  cX.fillRect(2, 0, 4, 128);
+  cX.fillRect(58, 0, 4, 128);
+  // Center soft glow corridor
+  const laneGrad = cX.createLinearGradient(0, 0, 64, 0);
+  laneGrad.addColorStop(0, 'rgba(255,255,255,0.0)');
+  laneGrad.addColorStop(0.25, 'rgba(255,255,255,0.16)');
+  laneGrad.addColorStop(0.5, 'rgba(255,255,255,0.28)');
+  laneGrad.addColorStop(0.75, 'rgba(255,255,255,0.16)');
+  laneGrad.addColorStop(1, 'rgba(255,255,255,0.0)');
+  cX.fillStyle = laneGrad;
+  cX.fillRect(0, 0, 64, 128);
+  // Crisp forward chevron arrow pointing -V / forward along track
+  cX.fillStyle = 'rgba(255,255,255,0.95)';
+  cX.beginPath();
+  cX.moveTo(32, 18);
+  cX.lineTo(54, 62);
+  cX.lineTo(44, 62);
+  cX.lineTo(32, 39);
+  cX.lineTo(20, 62);
+  cX.lineTo(10, 62);
+  cX.closePath();
+  cX.fill();
+
+  const tex = new THREE.CanvasTexture(cC);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+
+  const vertCount = N * 2;
+  const pos = new Float32Array(vertCount * 3);
+  const col = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const idx = [];
+  for (let i = 0; i < N; i++) {
+    const v = i / (N - 1);
+    uvs[i * 4] = 0;
+    uvs[i * 4 + 1] = v * 14;
+    uvs[i * 4 + 2] = 1;
+    uvs[i * 4 + 3] = v * 14;
+    if (i < N - 1) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  const posAttr = new THREE.BufferAttribute(pos, 3);
+  posAttr.setUsage(THREE.DynamicDrawUsage);
+  const colAttr = new THREE.BufferAttribute(col, 3);
+  colAttr.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position', posAttr);
+  geo.setAttribute('color', colAttr);
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(idx);
+
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.visible = false;
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 6;
+  scene.add(mesh);
+
+  const _cSafe = new THREE.Color(0x10e898);
+  const _cOpenShift = new THREE.Color(0x22d3ee);
+  const _cLift = new THREE.Color(0xf59e0b);
+  const _cBrake = new THREE.Color(0xef4444);
+  const _tmpCol = new THREE.Color();
+
+  return {
+    mesh,
+    setVisible(vis) {
+      mesh.visible = !!vis;
+    },
+    update(points, uvPhase = 0) {
+      if (!points || points.length < N) {
+        mesh.visible = false;
+        return;
+      }
+      mesh.visible = true;
+      tex.offset.y = -uvPhase;
+      for (let i = 0; i < N; i++) {
+        const pt = points[i];
+        const edgeFade = i === 0 ? 0.12 : i === N - 1 ? 0.08 : i > N - 7 ? (N - 1 - i) / 6 : 1;
+        const w = HALF_W * (0.72 + 0.28 * edgeFade);
+        const y = pt.y + 0.065;
+        const lx = pt.x - pt.rx * w;
+        const lz = pt.z - pt.rz * w;
+        const rx = pt.x + pt.rx * w;
+        const rz = pt.z + pt.rz * w;
+
+        const baseP = i * 6;
+        pos[baseP] = lx;
+        pos[baseP + 1] = y;
+        pos[baseP + 2] = lz;
+        pos[baseP + 3] = rx;
+        pos[baseP + 4] = y;
+        pos[baseP + 5] = rz;
+
+        const b = THREE.MathUtils.clamp(pt.brakeHeat || 0, 0, 1);
+        const a = THREE.MathUtils.clamp(pt.avoidHeat || 0, 0, 1);
+        if (b < 0.42) {
+          _tmpCol.copy(_cSafe).lerp(_cOpenShift, a);
+          _tmpCol.lerp(_cLift, b / 0.42);
+        } else {
+          _tmpCol.copy(_cLift).lerp(_cBrake, (b - 0.42) / 0.58);
+        }
+        _tmpCol.multiplyScalar(0.32 + 0.68 * edgeFade);
+
+        col[baseP] = _tmpCol.r;
+        col[baseP + 1] = _tmpCol.g;
+        col[baseP + 2] = _tmpCol.b;
+        col[baseP + 3] = _tmpCol.r;
+        col[baseP + 4] = _tmpCol.g;
+        col[baseP + 5] = _tmpCol.b;
+      }
+      posAttr.needsUpdate = true;
+      colAttr.needsUpdate = true;
+    },
+    dispose() {
+      scene.remove(mesh);
+      geo.dispose();
+      mat.dispose();
+      tex.dispose();
+    },
+  };
+}
+
