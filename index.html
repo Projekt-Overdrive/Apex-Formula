@@ -6745,7 +6745,7 @@ const app = (() => {
   renderer.setPixelRatio(isSoft ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = !isSoft;
-  if (!isSoft) renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  if (!isSoft) renderer.shadowMap.type = THREE.PCFShadowMap;
   canvasHost.appendChild(renderer.domElement);
 
   const afterDraw = (fn) => isSoft
