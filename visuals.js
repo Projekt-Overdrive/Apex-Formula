@@ -3257,4 +3257,3 @@ export function createAssistLineOverlay(scene) {
     },
   };
 }
-
