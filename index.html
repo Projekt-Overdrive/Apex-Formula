@@ -2895,7 +2895,8 @@ const AI_DIFFICULTY_SPECS = {
     dodgeBrakeMax: 34,
     dodgeMargin: 2.75,
     shoulderEscapeShare: 0.25,
-    launchErsMult: 0.05
+    launchErsMult: 0.16,
+    ersAggression: 0.45
   },
   pro: {
     id: "pro",
@@ -2919,31 +2920,33 @@ const AI_DIFFICULTY_SPECS = {
     dodgeBrakeMax: 42,
     dodgeMargin: 2.90,
     shoulderEscapeShare: 0.55,
-    launchErsMult: 0.14
+    launchErsMult: 0.28,
+    ersAggression: 0.72
   },
   worldClass: {
     id: "worldClass",
     label: "World Class",
-    shortDesc: "Best out-in-out racing lines, surgical precision, zero unforced errors.",
-    paceMult: 1.032,
-    cornerGripMult: 1.07,
-    brakeDecel: 25.2,
+    shortDesc: "Coordinated pack tactics, tactical ERS bursts, and surgical racing lines.",
+    paceMult: 1.036,
+    cornerGripMult: 1.075,
+    brakeDecel: 25.6,
     linePrecision: 0.995,
     lookaheadPrecision: 1.0,
     weaveMult: 0.04,
-    latGain: 14.4,
+    latGain: 14.8,
     latDamp: 8.2,
     mistakeRate: 0,
-    crashVulnerability: 0.35,
+    crashVulnerability: 0.32,
     driftBoostUse: 1.0,
     awarenessRange: 38,
     ttcWindow: 1.10,
     dodgeAgility: 1.40,
     dodgeMaxLatVel: 15.5,
     dodgeBrakeMax: 54,
-    dodgeMargin: 3.05,
+    dodgeMargin: 2.95,
     shoulderEscapeShare: 0.90,
-    launchErsMult: 0.24
+    launchErsMult: 0.42,
+    ersAggression: 0.96
   }
 };
 function getAiDifficultySpec(diffId) {
@@ -2972,8 +2975,37 @@ const TESLA_ROADSTER_SPEC = {
   ersDrainMult: 0.58,
   ersRegenMult: 1.55
 };
+const CYBERTRUCK_SPEC = {
+  id: "cybertruck",
+  name: "Tesla Cybertruck",
+  teamName: "Tesla Armor",
+  driverCode: "CYBR",
+  primaryColor: "#CBD5E1",
+  secondaryColor: "#14171F",
+  accentColor: "#0F172A",
+  helmetColor: "#F8FAFC",
+  iceHp: 780,
+  ersHp: 195,
+  maxRpm: 13800,
+  lowEndBoost: 1.40,
+  torqueMult: 1.06,
+  dragMult: 1.02,
+  downforceMult: 0.84,
+  weightKg: 1120,
+  finalDrive: 3.65,
+  durabilityMult: Infinity,
+  wingDurabilityMult: Infinity,
+  ersDrainMult: 0.72,
+  ersRegenMult: 7.25
+};
 function isTeslaRoadsterActive(cfg) {
   return cfg?.specialCar === "tesla-roadster";
+}
+function isCybertruckActive(cfg) {
+  return cfg?.specialCar === "cybertruck";
+}
+function isSpecialEvActive(cfg) {
+  return isTeslaRoadsterActive(cfg) || isCybertruckActive(cfg);
 }
 
 const PART_SPEC_TABLES = {
@@ -2993,7 +3025,8 @@ const PART_SPEC_TABLES = {
 };
 
 const OVERCLOCK_TRAIT_COST = 55;
-const DYNO_SHIM_COST = 25;
+const DYNO_PULL_COST = 50;
+const DYNO_SHIM_COST = 150;
 const PART_TRAITS = [
   { id: "runs_hot", name: "Runs Hot", shortTag: "+5% HP when hot", desc: "+5% engine power when brakes (>480°C) or tyres (>94°C) run hot", mods: { runsHot: true } },
   { id: "lightweight_alloy", name: "Lightweight Alloy", shortTag: "-3.5 kg mass", desc: "-3.5 kg machined titanium weight saving & +1% launch", mods: { massDeltaKg: -3.5, lowEndMult: 1.01 } },
@@ -3492,10 +3525,12 @@ function getActiveDriveSpecs(cfg) {
   const finish = CHASSIS_FINISH_SPECS[cfg.chassisFinishId] ?? CHASSIS_FINISH_SPECS["gloss-metallic"];
   const armor = CHASSIS_ARMOR_SPECS[cfg.armorId] ?? CHASSIS_ARMOR_SPECS["standard-monocoque"];
 
-  if (isTeslaRoadsterActive(cfg)) {
-    const tr = TESLA_ROADSTER_SPEC;
+  if (isTeslaRoadsterActive(cfg) || isCybertruckActive(cfg)) {
+    const isCyber = isCybertruckActive(cfg);
+    const tr = isCyber ? CYBERTRUCK_SPEC : TESLA_ROADSTER_SPEC;
     const out = {
-      isTesla: true,
+      isTesla: !isCyber,
+      isCybertruck: isCyber,
       eng: {
         ...eng,
         iceHp: tr.iceHp,
@@ -3505,7 +3540,7 @@ function getActiveDriveSpecs(cfg) {
         torqueMult: tr.torqueMult,
         ersDrainMult: tr.ersDrainMult,
         ersRegenMult: tr.ersRegenMult,
-        wearMult: 0.94
+        wearMult: isCyber ? 0.85 : 0.94
       },
       aero,
       frontWing,
@@ -3658,11 +3693,20 @@ function getActiveDriveSpecs(cfg) {
 }
 function getDurabilityProfile(cfg) {
   const armor = CHASSIS_ARMOR_SPECS[cfg.armorId] ?? CHASSIS_ARMOR_SPECS["standard-monocoque"];
+  if (isCybertruckActive(cfg)) {
+    return {
+      armor,
+      durabilityMult: CYBERTRUCK_SPEC.durabilityMult,
+      wingDurabilityMult: CYBERTRUCK_SPEC.wingDurabilityMult,
+      infiniteDurability: true
+    };
+  }
   if (isTeslaRoadsterActive(cfg)) {
     return {
       armor,
       durabilityMult: TESLA_ROADSTER_SPEC.durabilityMult,
-      wingDurabilityMult: TESLA_ROADSTER_SPEC.wingDurabilityMult
+      wingDurabilityMult: TESLA_ROADSTER_SPEC.wingDurabilityMult,
+      infiniteDurability: false
     };
   }
   const frontWing = FRONT_WING_SPECS[cfg.frontWingId] ?? FRONT_WING_SPECS["balanced-fia"];
@@ -3698,29 +3742,31 @@ function getDurabilityProfile(cfg) {
     0.62,
     1.75
   );
-  return { armor, durabilityMult, wingDurabilityMult };
+  return { armor, durabilityMult, wingDurabilityMult, infiniteDurability: false };
 }
 function computeCarStats(cfg) {
   const d = getActiveDriveSpecs(cfg);
   const { eng, frontWing, sidepod, susp, brk, diff, ratio, ersMap, totalDfMult, totalDragMult, weightKg } = d;
-  const { durabilityMult, wingDurabilityMult } = getDurabilityProfile(cfg);
+  const { durabilityMult, wingDurabilityMult, infiniteDurability } = getDurabilityProfile(cfg);
+  const isSpecialEv = Boolean(d.isTesla || d.isCybertruck);
   const comp = COMPOUNDS[cfg.compound] ?? COMPOUNDS.soft;
-  const effectiveErsHp = Math.round(eng.ersHp * (d.isTesla ? 1 : ersMap.deployBoostMult));
+  const effectiveErsHp = Math.round(eng.ersHp * (isSpecialEv ? 1 : ersMap.deployBoostMult));
   const powerHp = eng.iceHp + effectiveErsHp;
   const powerToWeightHpPerTon = Math.round(powerHp / (weightKg / 1e3));
   const dragArea = 0.72 * totalDragMult;
   const powerW = powerHp * 745.7 * 0.91;
   const aeroVmaxMs = Math.cbrt(powerW / dragArea);
   const gearMaxMs = eng.maxRpm * 2 * Math.PI / (60 * 0.92 * ratio.finalDrive) * 0.36;
-  const topSpeedKmh = Math.round(Math.min(aeroVmaxMs, gearMaxMs * 0.98) * 3.6);
-  const drsDragArea = dragArea * 0.76;
+  const baseTopMs = d.isCybertruck ? Math.min(aeroVmaxMs, gearMaxMs * 0.98, 83.3333) : Math.min(aeroVmaxMs, gearMaxMs * 0.98);
+  const topSpeedKmh = Math.round(baseTopMs * 3.6);
+  const drsDragArea = d.isCybertruck ? dragArea : dragArea * 0.83;
   const drsAeroMs = Math.cbrt(powerW / drsDragArea);
-  const drsTopSpeedKmh = Math.round(Math.min(drsAeroMs, gearMaxMs) * 3.6);
+  const drsTopSpeedKmh = d.isCybertruck ? topSpeedKmh : Math.round(Math.min(drsAeroMs, gearMaxMs) * 3.6);
   const launchFactor = ratio.finalDrive / 3.55 * eng.lowEndBoost * ersMap.lowSpeedBoostMult * diff.exitTractionMult * comp.grip * susp.mechGripMult * (798 / weightKg);
   const zeroToHundredS = Number((2.58 / Math.pow(launchFactor, 0.42)).toFixed(2));
   const fDown250 = 2.75 * totalDfMult * 69.4 * 69.4;
   const fNorm250 = weightKg * 9.81 + fDown250;
-  const frontGripFactor = d.isTesla ? 1 : (1 + (frontWing.frontGripMult - 1) * 0.45);
+  const frontGripFactor = isSpecialEv ? 1 : (1 + (frontWing.frontGripMult - 1) * 0.45);
   const rawCornerG = (2.35 + 3.45 * Math.pow(69.4 / 72, 1.55) * totalDfMult) * comp.grip * susp.mechGripMult * diff.stabilityMult * frontGripFactor;
   const maxCornerG = Number(Math.min(7.2, rawCornerG).toFixed(2));
   const avgDecelG = fNorm250 * 0.65 * comp.grip * brk.biteMult * 1.18 / (weightKg * 9.81);
@@ -3729,9 +3775,9 @@ function computeCarStats(cfg) {
   const aeroEfficiency = Number((2.75 * totalDfMult / (0.72 * totalDragMult)).toFixed(2));
   const wearCombined = comp.wear * eng.wearMult;
   const tyreWearLabel = wearCombined <= 0.21 ? "Very Long" : wearCombined <= 0.33 ? "Balanced" : "High Grip / Fast Deg";
-  const durabilityPct = Math.round(durabilityMult * 100);
-  const wingStrengthPct = Math.round(wingDurabilityMult * 100);
-  const impactLimitKmh = Math.round(15.5 * Math.sqrt(durabilityMult) * 3.6);
+  const durabilityPct = infiniteDurability ? "∞" : Math.round(durabilityMult * 100);
+  const wingStrengthPct = infiniteDurability ? "∞" : Math.round(wingDurabilityMult * 100);
+  const impactLimitKmh = infiniteDurability ? "∞" : Math.round(15.5 * Math.sqrt(durabilityMult) * 3.6);
   const clampR = (v) => Math.round(THREE.MathUtils.clamp(v, 35, 99));
   return {
     powerHp,
@@ -3745,11 +3791,12 @@ function computeCarStats(cfg) {
     braking200to0M,
     weightKg,
     powerToWeightHpPerTon,
-    brakeThermalCeilingC: Math.round(brk.thermalCeilingC * (d.isTesla ? 1 : (0.94 + sidepod.coolingMult * 0.06))),
+    brakeThermalCeilingC: Math.round(brk.thermalCeilingC * (isSpecialEv ? 1 : (0.94 + sidepod.coolingMult * 0.06))),
     downforceAt250N: Math.round(fDown250),
     aeroEfficiency,
-    durabilityMult: Number(durabilityMult.toFixed(2)),
-    wingDurabilityMult: Number(wingDurabilityMult.toFixed(2)),
+    infiniteDurability: Boolean(infiniteDurability),
+    durabilityMult: infiniteDurability ? 999 : Number(durabilityMult.toFixed(2)),
+    wingDurabilityMult: infiniteDurability ? 999 : Number(wingDurabilityMult.toFixed(2)),
     durabilityPct,
     wingStrengthPct,
     impactLimitKmh,
@@ -3763,7 +3810,7 @@ function computeCarStats(cfg) {
       cornering: clampR((maxCornerG - 4.3) / 2.5 * 46 + 52),
       braking: clampR((65 - braking200to0M) / 17 * 42 + 54),
       tyreLife: clampR((0.56 - wearCombined) / 0.4 * 58 + 38),
-      durability: clampR((durabilityMult - 0.74) / 0.62 * 58 + 38)
+      durability: infiniteDurability ? 99 : clampR((durabilityMult - 0.74) / 0.62 * 58 + 38)
     }
   };
 }
@@ -4125,7 +4172,7 @@ function findClosestSample(circuit, pos, hintT) {
       if (d2 < bestD2) { bestD2 = d2; bestIdx = idx; }
     }
   }
-  if (bestD2 > 900) {
+  if (bestD2 > 3600) {
     for (let idx = 0; idx < count; idx++) {
       const sp = circuit.samples[idx].point;
       const dx = pos.x - sp.x, dy = pos.y - sp.y, dz = pos.z - sp.z;
@@ -4136,8 +4183,14 @@ function findClosestSample(circuit, pos, hintT) {
   const base = circuit.samples[bestIdx];
   const segLen = circuit.totalLength / count;
   const along = (pos.x - base.point.x) * base.tangent.x + (pos.z - base.point.z) * base.tangent.z;
-  const contT = ((bestIdx + along / segLen) / count + 1) % 1;
-  const s = sampleTrackAtT(circuit, contT, _clsPt, _clsTan, _clsRgt);
+  let contT = ((bestIdx + along / segLen) / count + 1) % 1;
+  let s = sampleTrackAtT(circuit, contT, _clsPt, _clsTan, _clsRgt);
+  for (let iter = 0; iter < 2; iter++) {
+    const corr = ((pos.x - s.point.x) * s.tangent.x + (pos.z - s.point.z) * s.tangent.z) / circuit.totalLength;
+    if (Math.abs(corr) < 1e-6) break;
+    contT = ((contT + corr) % 1 + 1) % 1;
+    s = sampleTrackAtT(circuit, contT, _clsPt, _clsTan, _clsRgt);
+  }
   const lat = (pos.x - s.point.x) * s.right.x + (pos.z - s.point.z) * s.right.z;
   return { sample: s, lateralOffset: lat };
 }
@@ -4588,6 +4641,7 @@ class SimEngine {
   groundShadowY = 0;
   durabilityMult = 1;
   wingDurabilityMult = 1;
+  infiniteDurability = false;
   aiCars = [];
   playerLivery;
   onShift;
@@ -4604,6 +4658,7 @@ class SimEngine {
     this.reset(false);
   }
   resolvePlayerLivery(cfg) {
+    if (isCybertruckActive(cfg)) return CYBERTRUCK_SPEC;
     if (isTeslaRoadsterActive(cfg)) return TESLA_ROADSTER_SPEC;
     return F1_LIVERIES.find((l) => l.id === cfg.liveryId) ?? F1_LIVERIES[0];
   }
@@ -4611,8 +4666,26 @@ class SimEngine {
     const prof = getDurabilityProfile(this.config);
     this.durabilityMult = prof.durabilityMult;
     this.wingDurabilityMult = prof.wingDurabilityMult;
+    this.infiniteDurability = Boolean(prof.infiniteDurability);
+    if (this.infiniteDurability) {
+      this.leftWingHealth = 100;
+      this.rightWingHealth = 100;
+      this.chassisHealth = 100;
+      this.powerUnitHealth = 100;
+      this.frontWingDamage = 0;
+      this.integrity = 100;
+    }
   }
   applyComponentDamage({ leftWing = 0, rightWing = 0, chassis = 0, powerUnit = 0 }) {
+    if (this.infiniteDurability) {
+      this.leftWingHealth = 100;
+      this.rightWingHealth = 100;
+      this.chassisHealth = 100;
+      this.powerUnitHealth = 100;
+      this.frontWingDamage = 0;
+      this.integrity = 100;
+      return;
+    }
     this.leftWingHealth = THREE.MathUtils.clamp(this.leftWingHealth - leftWing / this.wingDurabilityMult, 0, 100);
     this.rightWingHealth = THREE.MathUtils.clamp(this.rightWingHealth - rightWing / this.wingDurabilityMult, 0, 100);
     this.chassisHealth = THREE.MathUtils.clamp(this.chassisHealth - chassis / this.durabilityMult, 0, 100);
@@ -4755,12 +4828,21 @@ class SimEngine {
           driftActive: false, driftDir: 0, driftCharge: 0, driftLevel: 0, driftSlip: 0,
           hopTimer: 0, hopY: 0, driftBoostT: 0, driftBoostTier: 0, driftCooldown: 0,
           spinVel: 0, steerAngle: 0, wheelSpin: 0,
+          ers: 100, ersActive: false, teamRole: "",
           drsActive: false, braking: false, basePace: diff.paceMult * pers.paceBias * gridSpread,
           laneBias: biases[idx % biases.length], apexBlend: THREE.MathUtils.clamp(diff.linePrecision * pers.cornerLineBias, 0.72, 1.0),
           phaseSeed: idx * 1.73 + 0.4, bestLapMs: null, lastLapStartMs: 0
         });
       });
     }
+  }
+  syncTrackProgress(newT) {
+    let dT = newT - this.trackT;
+    if (dT < -0.5) dT += 1;
+    if (dT > 0.5) dT -= 1;
+    this.prevTrackT = this.trackT;
+    this.trackT = newT;
+    this.totalProgress += dT;
   }
   repairCar(snapToTrack = false) {
     this.leftWingHealth = 100;
@@ -4798,6 +4880,12 @@ class SimEngine {
   }
   triggerWipeout(reason, spinSign, impactX, impactY, impactZ) {
     if (this.phase === "wipedout" || this.phase === "finished") return;
+    if (this.infiniteDurability) {
+      this.hitShake = Math.max(this.hitShake, 0.55);
+      this.pendingImpacts.push({ x: impactX, y: impactY + 0.35, z: impactZ, severity: 0.72, kind: "spark" });
+      this.onImpact?.(0.55);
+      return;
+    }
     if (this.isPractice) {
       this.hitShake = 0.7;
       this.pendingImpacts.push({ x: impactX, y: impactY + 0.35, z: impactZ, severity: 0.75, kind: "crash" });
@@ -4903,7 +4991,7 @@ class SimEngine {
       this.pos.z += -Math.cos(this.headingVelYaw) * this.speed * dt;
       resolveTrackBarriers(this.circuit, this.pos, prevWX, prevWZ, prevWY, this.pos.y, 1.05);
       const postW = findClosestSample(this.circuit, this.pos, this.trackT);
-      this.trackT = postW.sample.t;
+      this.syncTrackProgress(postW.sample.t);
       this.latOff = postW.lateralOffset;
       const wallSideW = this.latOff < 0 ? postW.sample.leftWallDist : postW.sample.rightWallDist;
       const outsideW = Math.abs(this.latOff) > wallSideW;
@@ -4966,9 +5054,12 @@ class SimEngine {
     const targetSteer = THREE.MathUtils.clamp((stL - stR) * sens, -1, 1);
     const damageTurnPenalty = 1 - this.frontWingDamage * 0.24;
     const isAirPre = drive.isTesla && this.airY > 0.08;
-    const steerSpeed = isAirPre ? 22 : (Math.abs(targetSteer) > 0.05 ? 11.5 * susp.turnInMult * diffSpec.turnInMult * damageTurnPenalty * (0.7 + 0.3 * sens) : 15);
-    this.steerInput = THREE.MathUtils.lerp(this.steerInput, targetSteer, 1 - Math.exp(-steerSpeed * dt));
-    // Mario Kart Drift & 3-Tier Mini-Turbo State
+    const effectiveTargetSteer = (this.driftActive && !isAirPre) ? 0 : targetSteer;
+    const steerSpeed = isAirPre ? 22 : (Math.abs(effectiveTargetSteer) > 0.05 ? 11.5 * susp.turnInMult * diffSpec.turnInMult * damageTurnPenalty * (0.7 + 0.3 * sens) : 15);
+    this.steerInput = (this.driftActive && !isAirPre)
+      ? 0
+      : THREE.MathUtils.lerp(this.steerInput, effectiveTargetSteer, 1 - Math.exp(-steerSpeed * dt));
+    // Mario Kart Drift & 3-Tier Mini-Turbo State (steering locked once drift begins)
     if (this.driftBoostT > 0) {
       this.driftBoostT = Math.max(0, this.driftBoostT - dt);
       if (this.driftBoostT <= 0) this.driftBoostTier = 0;
@@ -4985,6 +5076,7 @@ class SimEngine {
       if (!this.driftActive && this.speed > 17 && Math.abs(steerNow) > 0.1) {
         this.driftActive = true;
         this.driftDir = Math.sign(steerNow);
+        this.steerInput = 0;
         this.driftCharge = 0;
         this.driftLevel = 0;
         this.hopTimer = 0.16;
@@ -4997,21 +5089,25 @@ class SimEngine {
           this.driftCharge = 0;
           this.driftLevel = 0;
         } else {
-          const intoTurn = targetSteer * this.driftDir;
-          const chargeRate = 0.85 + Math.max(-0.2, intoTurn) * 0.68;
+          const chargeRate = 0.98;
           this.driftCharge += chargeRate * dt;
           this.driftLevel = this.driftCharge >= 2.0 ? 3 : this.driftCharge >= 1.2 ? 2 : this.driftCharge >= 0.55 ? 1 : 0;
-          if (Math.random() < dt * (20 + this.driftLevel * 12)) {
+          if (Math.random() < dt * (26 + this.driftLevel * 14)) {
             const sparkPalette = [[1.05, 1.05, 1.05], [0.25, 0.95, 1.65], [1.6, 0.78, 0.12], [1.5, 0.28, 1.55]][this.driftLevel];
             const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
             const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
-            const side = Math.random() < 0.5 ? -0.85 : 0.85;
+            const sideSign = Math.random() < 0.5 ? -1 : 1;
+            const side = sideSign * 0.85;
             this.pendingImpacts.push({
               x: this.pos.x - fx * 1.9 + rx * side,
               y: this.pos.y + 0.12,
               z: this.pos.z - fz * 1.9 + rz * side,
               severity: 0.35 + this.driftLevel * 0.18,
               kind: "driftSpark",
+              mode: "drift",
+              dx: fx, dz: fz,
+              sx: rx * sideSign, sz: rz * sideSign,
+              carSpeed: this.speed,
               rgb: sparkPalette
             });
           }
@@ -5020,20 +5116,23 @@ class SimEngine {
     } else if (this.driftActive) {
       if (this.phase === "racing" && this.driftLevel >= 1 && brk < 0.25) {
         const tier = this.driftLevel;
-        const durations = [0, 1.25, 1.95, 2.8];
-        const surges = [0, 3.6, 5.8, 8.2];
+        const durations = [0, 1.05, 1.60, 2.25];
+        const surges = [0, 2.1, 3.5, 5.0];
         const boostPalette = [[1, 1, 1], [0.25, 0.95, 1.65], [1.6, 0.78, 0.12], [1.5, 0.28, 1.55]][tier];
         this.driftBoostTier = tier;
         this.driftBoostT = durations[tier];
-        this.speed = Math.min(106, this.speed + surges[tier]);
+        this.speed = Math.min(95, this.speed + surges[tier]);
         this.hitShake = Math.max(this.hitShake, 0.16 + tier * 0.08);
         const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
         this.pendingImpacts.push({
           x: this.pos.x - fx * 2.35,
           y: this.pos.y + 0.26,
           z: this.pos.z - fz * 2.35,
-          severity: 0.65 + tier * 0.12,
+          severity: 0.7 + tier * 0.14,
           kind: "driftSpark",
+          mode: "boost",
+          dx: fx, dz: fz,
+          carSpeed: this.speed,
           rgb: boostPalette
         });
         this.onDriftBoost?.(tier);
@@ -5044,12 +5143,11 @@ class SimEngine {
       this.driftLevel = 0;
     }
     this.steerVisual = this.driftActive
-      ? THREE.MathUtils.lerp(this.steerVisual, -this.driftDir * 0.24 + targetSteer * 0.18, 1 - Math.exp(-14 * dt))
+      ? THREE.MathUtils.lerp(this.steerVisual, -this.driftDir * 0.24, 1 - Math.exp(-14 * dt))
       : this.steerInput * 0.36;
     const closest = findClosestSample(this.circuit, this.pos, this.trackT);
     this.latOff = closest.lateralOffset;
-    this.prevTrackT = this.trackT;
-    this.trackT = closest.sample.t;
+    this.syncTrackProgress(closest.sample.t);
     if (this.prevTrackT > 0.88 && this.trackT < 0.12 && this.lapGuard <= 0 && Math.abs(this.latOff) <= this.circuit.halfWidth + 10) {
       this.lapGuard = 8;
       if (this.totalProgress > 0.4) {
@@ -5069,10 +5167,6 @@ class SimEngine {
     }
     if (this.sector === 1 && this.trackT >= 0.33 && this.trackT < 0.66) this.sector = 2;
     else if (this.sector === 2 && this.trackT >= 0.66) this.sector = 3;
-    let dT = this.trackT - this.prevTrackT;
-    if (dT < -0.5) dT += 1;
-    if (dT > 0.5) dT -= 1;
-    this.totalProgress += dT;
     const hw = this.circuit.halfWidth;
     const absLat = Math.abs(this.latOff);
     const onKerb = absLat > hw - 0.35 && absLat < hw + 1.05 && (this.latOff > 0 ? closest.sample.hasRightKerb : closest.sample.hasLeftKerb);
@@ -5098,9 +5192,9 @@ class SimEngine {
     }
     this.cleanAirBrake = tow < 0.15 ? Math.min(1, this.cleanAirBrake + dt * 0.8) : Math.max(0.3, this.cleanAirBrake - dt * 0.5);
     const inDrs = isTInDrsZone(this.circuit, this.trackT);
-    this.drsAvailable = inDrs && (this.config.sessionMode === "timetrial" || gapAhead <= 1.05 || this.lap === 1);
+    this.drsAvailable = !drive.isCybertruck && inDrs && (this.config.sessionMode === "timetrial" || gapAhead <= 1.05 || this.lap === 1);
     if (drsTap && this.drsAvailable) this.drsLatched = !this.drsLatched;
-    if (!inDrs || this.brakeS > 0.15) this.drsLatched = false;
+    if (!inDrs || this.brakeS > 0.15 || drive.isCybertruck) this.drsLatched = false;
     this.drsActive = this.drsAvailable && this.drsLatched && this.speed * 3.6 > 130;
     if (ersBtn && this.ers > 1 && this.phase === "racing") {
       this.ersActive = true;
@@ -5108,9 +5202,11 @@ class SimEngine {
     } else {
       this.ersActive = false;
       if (this.brakeS > 0.15 && this.speed > 14) {
-        this.ers = Math.min(100, this.ers + this.brakeS * 8.5 * eng.ersRegenMult * brkSpec.regenMult * ersMap.regenMult * (1 + this.throttleDisp * 0.18) * dt);
+        const regenScale = drive.isCybertruck ? eng.ersRegenMult : (eng.ersRegenMult * brkSpec.regenMult * ersMap.regenMult);
+        this.ers = Math.min(100, this.ers + this.brakeS * 8.5 * regenScale * (1 + this.throttleDisp * 0.18) * dt);
       } else {
-        this.ers = Math.min(100, this.ers + 0.9 * eng.ersRegenMult * ersMap.regenMult * dt);
+        const regenScale = drive.isCybertruck ? eng.ersRegenMult : (eng.ersRegenMult * ersMap.regenMult);
+        this.ers = Math.min(100, this.ers + 0.9 * regenScale * dt);
       }
     }
     if (this.config.gearbox === "manual" && this.shiftCooldown <= 0) {
@@ -5153,10 +5249,15 @@ class SimEngine {
     const engDmgPower = this.powerUnitHealth < 70 ? 1 - (70 - this.powerUnitHealth) / 70 * 0.14 : 1;
     const totalDfMult = baseDfMult * wingDmgDf * floorDmgDf;
     const totalDragMult = baseDragMult * wingDmgDrag * floorDmgDrag;
-    const drsD = this.drsActive ? 0.76 : 1;
-    const drsDF = this.drsActive ? 0.88 : 1;
-    const boostDragMult = (this.driftBoostT > 0 ? [1, 0.82, 0.72, 0.62][this.driftBoostTier] : 1) * (this.ersActive ? 0.84 : 1);
-    const boostPowerMult = this.driftBoostT > 0 ? [1, 1.24, 1.36, 1.48][this.driftBoostTier] : 1;
+    const drsD = this.drsActive ? 0.83 : 1;
+    const drsDF = this.drsActive ? 0.91 : 1;
+    const ersDragMult = this.ersActive ? (drive.isCybertruck ? 0.86 : (this.drsActive ? 0.965 : 0.93)) : 1;
+    const cyberDriftDrag = [1, 0.84, 0.74, 0.64];
+    const stdDriftDrag = [1, 0.92, 0.87, 0.82];
+    const boostDragMult = (this.driftBoostT > 0 ? (drive.isCybertruck ? cyberDriftDrag : stdDriftDrag)[this.driftBoostTier] : 1) * ersDragMult;
+    const cyberDriftPwr = [1, 1.26, 1.40, 1.56];
+    const stdDriftPwr = [1, 1.13, 1.20, 1.28];
+    const boostPowerMult = this.driftBoostT > 0 ? (drive.isCybertruck ? cyberDriftPwr : stdDriftPwr)[this.driftBoostTier] : 1;
     const fDown = 2.75 * totalDfMult * this.speed * this.speed * drsDF * (this.isOffTrack ? 0.75 : 1);
     const fNorm = mass * 9.81 + fDown;
     if (!drive.isTesla) this.invertedOnBack = false;
@@ -5270,7 +5371,8 @@ class SimEngine {
 
     const airborne = drive.isTesla && (wasAirborneBefore || this.airY > 0.08 || firingAirBoost);
     const onBackGrounded = drive.isTesla && this.invertedOnBack && !airborne;
-    const fDrag = 0.72 * totalDragMult * this.speed * this.speed * drsD * boostDragMult * (1 - tow * 0.18) * (airborne ? 0.32 : 1);
+    const combinedAeroDragMod = Math.max(drive.isCybertruck ? 0.62 : 0.75, drsD * boostDragMult);
+    const fDrag = 0.72 * totalDragMult * this.speed * this.speed * combinedAeroDragMod * (1 - tow * 0.18) * (airborne ? 0.32 : 1);
     const fRoll = airborne ? 0 : onBackGrounded ? (2200 + this.speed * 90) : (180 + (this.isOffTrack ? 1100 + this.speed * 48 : 0));
     const thermGrip = 1 - THREE.MathUtils.clamp(Math.abs(this.tyreTemp - comp.optTemp) / 130, 0, 0.14);
     const wearGrip = 0.8 + 0.2 * (this.tyreWear / 100);
@@ -5280,10 +5382,13 @@ class SimEngine {
     const rpmNorm = THREE.MathUtils.clamp(this.rpm / maxRpm, 0.2, 1);
     const lowEndFactor = rpmNorm < 0.72 ? eng.lowEndBoost : 1;
     const torque = 425 * eng.torqueMult * lowEndFactor * (0.74 + 0.35 * Math.sin(rpmNorm * Math.PI * 0.82)) * gRatio * finalDrive;
-    const ersBoost = 1.22 + eng.ersHp * (drive.isTesla ? 1 : ersMap.deployBoostMult) / 160 * 0.24 * (this.speed < 48 ? ersMap.lowSpeedBoostMult : 1);
+    const ersBoostRaw = 1.12 + eng.ersHp * ((drive.isTesla || drive.isCybertruck) ? 1 : ersMap.deployBoostMult) / 160 * 0.12 * (this.speed < 48 ? ersMap.lowSpeedBoostMult : 1);
+    const ersBoostBase = drive.isCybertruck ? (1 + (ersBoostRaw - 1) * 2) : ersBoostRaw;
+    const ersBoost = this.drsActive ? 1 + (ersBoostBase - 1) * 0.65 : ersBoostBase;
     const runsHotActive = (drive.runsHotCount > 0) && (this.brakeTempC > 480 || this.tyreTemp > 94);
     const runsHotMult = runsHotActive ? (1 + 0.05 * drive.runsHotCount) : 1;
-    const powerMult = (this.ersActive ? ersBoost : 1) * (this.shiftBoostT > 0 ? 1.04 : 1) * boostPowerMult * engDmgPower * runsHotMult;
+    const rawPowerMult = (this.ersActive ? ersBoost : 1) * (this.shiftBoostT > 0 ? 1.03 : 1) * boostPowerMult * engDmgPower * runsHotMult;
+    const powerMult = Math.min(drive.isCybertruck ? 1.85 : 1.42, rawPowerMult);
     if (this.phase === "racing" && this.speed > 10 && !dynoState.shakedownVerified) {
       this._shakedownS = (this._shakedownS || 0) + dt;
       if (this._shakedownS >= 2.0) {
@@ -5296,7 +5401,10 @@ class SimEngine {
     if (airborne && this.ersActive && this.phase === "racing") {
       fDrive = Math.max(fDrive, mass * 22);
     }
-    const tracCap = fNorm * mu * diffSpec.exitTractionMult * (1 + this.lineMastery * 0.06) * (this.driftBoostT > 0 ? 1.45 : this.ersActive ? 1.38 : this.driftActive ? 1.15 : 1);
+    const boostTracScale = drive.isCybertruck
+      ? (this.driftBoostT > 0 ? 1.48 : this.ersActive ? 1.44 : this.driftActive ? 1.14 : 1)
+      : (this.driftBoostT > 0 ? 1.26 : this.ersActive ? 1.22 : this.driftActive ? 1.14 : 1);
+    const tracCap = fNorm * mu * diffSpec.exitTractionMult * (1 + this.lineMastery * 0.06) * boostTracScale;
     if (!airborne && !onBackGrounded && fDrive > tracCap) {
       this.throttleDisp = Math.max(0, this.throttleDisp - dt * 1.4);
       fDrive = tracCap + (fDrive - tracCap) * 0.3;
@@ -5309,12 +5417,19 @@ class SimEngine {
       ? Math.min(brkSpec.maxForceN, fNorm * mu * 1.18 * brkSpec.biteMult * (1 + this.cleanAirBrake * 0.07)) * brakeThermalEff * this.brakeS
       : 0;
     const brakeHeatIn = fBrake * this.speed * 18e-5;
-    const brakeCoolOut = Math.max(0, this.brakeTempC - 260) * (0.14 + this.speed * 42e-4) * brkSpec.coolingRate * (drive.isTesla ? 1 : sidepod.coolingMult);
+    const brakeCoolOut = Math.max(0, this.brakeTempC - 260) * (0.14 + this.speed * 42e-4) * brkSpec.coolingRate * ((drive.isTesla || drive.isCybertruck) ? 1 : sidepod.coolingMult);
     this.brakeTempC = THREE.MathUtils.clamp(this.brakeTempC + (brakeHeatIn - brakeCoolOut) * dt, 260, 1180);
     const aLong = (fDrive - fBrake - fDrag - fRoll * (this.speed > 0.1 ? 1 : 0)) / mass;
     this.speed = Math.max(0, this.speed + aLong * dt);
+    if (drive.isCybertruck) {
+      const cyberBoostOn = this.ersActive || this.driftBoostT > 0;
+      const cyberCap = cyberBoostOn ? 93.5 : 83.3333;
+      if (this.speed > cyberCap) {
+        this.speed = cyberBoostOn ? cyberCap : Math.max(cyberCap, this.speed - 14 * dt);
+      }
+    }
     if (this.speed < 0.2 && this.throttleS < 0.05 && this.driftBoostT <= 0 && !this.ersActive) this.speed = 0;
-    if ((this.driftBoostT > 0 || (this.ersActive && this.speed > 10)) && Math.random() < dt * 24) {
+    if ((this.driftBoostT > 0 || (this.ersActive && this.speed > 10)) && Math.random() < dt * 36) {
       const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
       const boostPalette = this.driftBoostT > 0
         ? [[1, 1, 1], [0.25, 0.95, 1.65], [1.6, 0.78, 0.12], [1.5, 0.28, 1.55]][this.driftBoostTier]
@@ -5323,24 +5438,30 @@ class SimEngine {
         x: this.pos.x - fx * 2.25,
         y: this.pos.y + 0.22,
         z: this.pos.z - fz * 2.25,
-        severity: this.driftBoostT > 0 ? 0.35 + this.driftBoostTier * 0.12 : 0.42,
+        severity: this.driftBoostT > 0 ? 0.4 + this.driftBoostTier * 0.13 : 0.46,
         kind: "driftSpark",
+        mode: "boost",
+        dx: fx, dz: fz,
+        carSpeed: this.speed,
         rgb: boostPalette
       });
     }
     const speedNorm = Math.min(1.2, this.speed / 72);
     const aeroCornerG = 2.35 + 3.45 * totalDfMult * Math.pow(speedNorm, 1.55);
-    const fwGripFactor = drive.isTesla ? 1 : (1 + (frontWing.frontGripMult - 1) * 0.45);
+    const fwGripFactor = (drive.isTesla || drive.isCybertruck) ? 1 : (1 + (frontWing.frontGripMult - 1) * 0.45);
     const maxLatAccel = aeroCornerG * 9.81 * mu * diffSpec.stabilityMult * fwGripFactor * (1 + this.trailBrake * 0.15 * brkSpec.trailMult) * (this.driftActive ? 1.16 : 1);
     const maxYawRate = Math.min(2.55, maxLatAccel / Math.max(this.speed, 9));
     const steerCurve = airborne ? this.steerInput : Math.sign(this.steerInput) * Math.pow(Math.abs(this.steerInput), 1.05);
     const wingImbalance = (!airborne && !onBackGrounded) ? ((this.rightWingHealth - this.leftWingHealth) / 100) * 0.095 : 0;
     let targetYawRate = airborne ? steerCurve * 4.35 : onBackGrounded ? steerCurve * 0.25 : (steerCurve + wingImbalance) * maxYawRate;
     if (this.driftActive && !airborne) {
-      const into = targetSteer * this.driftDir;
-      const driftYawFactor = THREE.MathUtils.clamp(0.24 + into * 0.74, -0.45, 1.0);
+      const driftYawFactor = 0.46;
       targetYawRate = this.driftDir * driftYawFactor * maxYawRate;
-      this.driftSlip = THREE.MathUtils.lerp(this.driftSlip, this.driftDir * (0.11 + Math.max(0, into) * 0.055), 1 - Math.exp(-13 * dt));
+      this.driftSlip = THREE.MathUtils.lerp(
+          this.driftSlip,
+          this.driftDir * (0.16 + this.driftLevel * 0.03),
+          1 - Math.exp(-9 * dt)
+        );
     } else {
       this.driftSlip = THREE.MathUtils.lerp(this.driftSlip, 0, 1 - Math.exp(-13 * dt));
     }
@@ -5348,7 +5469,9 @@ class SimEngine {
     this.headingVelYaw += (targetYawRate + this.spinVel * 0.45) * dt;
     this.yaw = airborne
       ? this.headingVelYaw
-      : this.headingVelYaw + this.driftSlip + this.steerInput * 0.065 * susp.turnInMult * diffSpec.turnInMult * (drive.isTesla ? 1 : frontWing.frontGripMult) * damageTurnPenalty * Math.min(1, this.speed / 28);
+      : this.driftActive
+        ? this.headingVelYaw + this.driftSlip
+        : this.headingVelYaw + this.driftSlip + this.steerInput * 0.065 * susp.turnInMult * diffSpec.turnInMult * ((drive.isTesla || drive.isCybertruck) ? 1 : frontWing.frontGripMult) * damageTurnPenalty * Math.min(1, this.speed / 28);
     const prevX = this.pos.x, prevZ = this.pos.z, prevY = this.pos.y;
     this.pos.x += -Math.sin(this.headingVelYaw) * this.speed * dt;
     this.pos.z += -Math.cos(this.headingVelYaw) * this.speed * dt;
@@ -5384,39 +5507,50 @@ class SimEngine {
         const wallImpactSpd = -vDotN;
         const impactFrac = Math.min(1, wallImpactSpd / Math.max(this.speed, 1));
         const latSign = Math.sign((post.sample.right.x * barRes.nx + post.sample.right.z * barRes.nz) || 1);
+        let cyberCrashedNow = false;
         if (this.phase === "racing" && this.impactCooldown <= 0 && wallImpactSpd >= 2.5) {
-          const wallDmg = THREE.MathUtils.clamp((wallImpactSpd - 2.2) * 3.4, 2, 52);
-          const wallLethalSpd = 15.5 * Math.sqrt(this.durabilityMult);
-          const hitFwd = -(barRes.nx * (-Math.sin(this.yaw)) + barRes.nz * (-Math.cos(this.yaw)));
-          const hitRgt = -(barRes.nx * Math.cos(this.yaw) + barRes.nz * (-Math.sin(this.yaw)));
-          const isFront = hitFwd > 0.2;
-          const isRear = hitFwd < -0.25;
-          const lwDmg = isFront ? wallDmg * (hitRgt < 0.35 ? 1.55 : 0.75) : (!isRear && hitRgt < 0 ? wallDmg * 1.15 : wallDmg * 0.15);
-          const rwDmg = isFront ? wallDmg * (hitRgt > -0.35 ? 1.55 : 0.75) : (!isRear && hitRgt >= 0 ? wallDmg * 1.15 : wallDmg * 0.15);
-          const chDmg = wallDmg * (isFront || isRear ? 0.92 : 1.0);
-          const puDmg = isRear ? wallDmg * 1.35 : (!isFront ? wallDmg * 0.45 : wallDmg * 0.22);
-          if (
-            wallImpactSpd >= wallLethalSpd ||
-            this.chassisHealth - chDmg / this.durabilityMult <= 0 ||
-            this.powerUnitHealth - puDmg / this.durabilityMult <= 0
-          ) {
-            this.headingVelYaw = Math.atan2(-(vX - vDotN * 0.65 * barRes.nx), -(vZ - vDotN * 0.65 * barRes.nz));
-            this.pos.y = Math.max(groundMinY, nextWorldY);
-            this.airY = Math.max(0, this.pos.y - groundMinY);
-            const reason = this.powerUnitHealth - puDmg / this.durabilityMult <= 0 ? "Terminal power unit barrier crash" : "High-speed barrier impact";
-            this.triggerWipeout(reason, latSign, this.pos.x, this.pos.y, this.pos.z);
-            return;
+          if (this.infiniteDurability) {
+            this.spinVel += latSign * impactFrac * 1.4;
+            this.hitShake = Math.min(0.85, wallImpactSpd / 15);
+            this.impactCooldown = 0.24;
+            cyberCrashedNow = true;
+            const sev = THREE.MathUtils.clamp(wallImpactSpd / 14, 0.2, 0.85);
+            this.pendingImpacts.push({ x: this.pos.x, y: this.pos.y + 0.24, z: this.pos.z, severity: sev, kind: "spark" });
+            this.onImpact?.(sev);
+          } else {
+            const wallDmg = THREE.MathUtils.clamp((wallImpactSpd - 2.2) * 3.4, 2, 52);
+            const wallLethalSpd = 15.5 * Math.sqrt(this.durabilityMult);
+            const hitFwd = -(barRes.nx * (-Math.sin(this.yaw)) + barRes.nz * (-Math.cos(this.yaw)));
+            const hitRgt = -(barRes.nx * Math.cos(this.yaw) + barRes.nz * (-Math.sin(this.yaw)));
+            const isFront = hitFwd > 0.2;
+            const isRear = hitFwd < -0.25;
+            const lwDmg = isFront ? wallDmg * (hitRgt < 0.35 ? 1.55 : 0.75) : (!isRear && hitRgt < 0 ? wallDmg * 1.15 : wallDmg * 0.15);
+            const rwDmg = isFront ? wallDmg * (hitRgt > -0.35 ? 1.55 : 0.75) : (!isRear && hitRgt >= 0 ? wallDmg * 1.15 : wallDmg * 0.15);
+            const chDmg = wallDmg * (isFront || isRear ? 0.92 : 1.0);
+            const puDmg = isRear ? wallDmg * 1.35 : (!isFront ? wallDmg * 0.45 : wallDmg * 0.22);
+            if (
+              wallImpactSpd >= wallLethalSpd ||
+              this.chassisHealth - chDmg / this.durabilityMult <= 0 ||
+              this.powerUnitHealth - puDmg / this.durabilityMult <= 0
+            ) {
+              this.headingVelYaw = Math.atan2(-(vX - vDotN * 0.65 * barRes.nx), -(vZ - vDotN * 0.65 * barRes.nz));
+              this.pos.y = Math.max(groundMinY, nextWorldY);
+              this.airY = Math.max(0, this.pos.y - groundMinY);
+              const reason = this.powerUnitHealth - puDmg / this.durabilityMult <= 0 ? "Terminal power unit barrier crash" : "High-speed barrier impact";
+              this.triggerWipeout(reason, latSign, this.pos.x, this.pos.y, this.pos.z);
+              return;
+            }
+            this.applyComponentDamage({ leftWing: lwDmg, rightWing: rwDmg, chassis: chDmg, powerUnit: puDmg });
+            this.chassisHealth = Math.max(1, this.chassisHealth);
+            this.powerUnitHealth = Math.max(1, this.powerUnitHealth);
+            this.syncOverallIntegrity();
+            this.spinVel += latSign * impactFrac * 2.1;
+            this.hitShake = Math.min(0.9, wallImpactSpd / 14);
+            this.impactCooldown = 0.26;
+            const sev = THREE.MathUtils.clamp(wallImpactSpd / 14, 0.2, 0.88);
+            this.pendingImpacts.push({ x: this.pos.x, y: this.pos.y + 0.22, z: this.pos.z, severity: sev, kind: "spark" });
+            this.onImpact?.(sev);
           }
-          this.applyComponentDamage({ leftWing: lwDmg, rightWing: rwDmg, chassis: chDmg, powerUnit: puDmg });
-          this.chassisHealth = Math.max(1, this.chassisHealth);
-          this.powerUnitHealth = Math.max(1, this.powerUnitHealth);
-          this.syncOverallIntegrity();
-          this.spinVel += latSign * impactFrac * 2.1;
-          this.hitShake = Math.min(0.9, wallImpactSpd / 14);
-          this.impactCooldown = 0.26;
-          const sev = THREE.MathUtils.clamp(wallImpactSpd / 14, 0.2, 0.88);
-          this.pendingImpacts.push({ x: this.pos.x, y: this.pos.y + 0.22, z: this.pos.z, severity: sev, kind: "spark" });
-          this.onImpact?.(sev);
         }
         const tvX = vX - vDotN * 1.12 * barRes.nx;
         const tvZ = vZ - vDotN * 1.12 * barRes.nz;
@@ -5424,10 +5558,14 @@ class SimEngine {
           this.headingVelYaw = Math.atan2(-tvX, -tvZ);
           this.yaw = this.headingVelYaw;
         }
-        this.speed *= Math.max(0.45, 0.96 - impactFrac * 0.42);
+        if (this.infiniteDurability) {
+          if (cyberCrashedNow) this.speed *= 0.90;
+        } else {
+          this.speed *= Math.max(0.45, 0.96 - impactFrac * 0.42);
+        }
       }
     }
-    if (this.phase === "racing" && !airborne && this.chassisHealth > 25) {
+    if (this.phase === "racing" && !airborne && !this.infiniteDurability && this.chassisHealth > 25) {
       const gravelWear = this.isOffTrack && this.speed > 34 ? (this.speed - 34) * 0.045 : 0;
       const plankWear = onKerb && this.speed > 55 && susp.rideHeightDelta < -0.015 ? 0.55 : 0;
       const surfaceWear = (gravelWear + plankWear) / this.durabilityMult;
@@ -5520,6 +5658,9 @@ class SimEngine {
           z: this.pos.z - fzS * 2.35,
           severity: 0.9,
           kind: "driftSpark",
+          mode: "boost",
+          dx: fxS, dz: fzS,
+          carSpeed: this.speed,
           rgb: [1.5, 0.28, 1.55]
         });
         this.onDriftBoost?.(3);
@@ -5528,7 +5669,12 @@ class SimEngine {
     this.gLong = aLong / 9.81;
     this.gLat = targetYawRate * this.speed / 9.81;
     const suspPitch = THREE.MathUtils.clamp(this.gLong * 9e-3, -0.025, 0.025);
-    const suspRoll = THREE.MathUtils.clamp(-this.gLat * 0.012 * susp.rollStiffness, -0.042, 0.042);
+    const driftRollGain = this.driftActive ? 1.6 : 1;
+    const rollMax = this.driftActive ? 0.09 : 0.042;
+    const suspRoll = THREE.MathUtils.clamp(
+      -this.gLat * 0.012 * susp.rollStiffness * driftRollGain,
+      -rollMax, rollMax
+    );
     this.pitch = (this.airY > 0.08 || (drive.isTesla && this.invertedOnBack))
       ? this.airPitch
       : THREE.MathUtils.lerp(this.pitch, suspPitch, 1 - Math.exp(-14 * dt));
@@ -5554,10 +5700,48 @@ class SimEngine {
     const pVxAll = -Math.sin(this.headingVelYaw) * this.speed;
     const pVzAll = -Math.cos(this.headingVelYaw) * this.speed;
     const truePlayerLatVel = pVxAll * sPlayer.right.x + pVzAll * sPlayer.right.z;
+    const playerAnyBoost = this.ersActive || this.driftBoostT > 0;
+
+    // World Class Pack Coordination: assign front blocker, pincer flanker, and slipstream hunter roles
+    let wcFrontBlockerId = null, wcFrontDist = 999;
+    let wcFlankPartnerId = null, wcFlankDist = 999;
+    let wcRearHunterId = null, wcRearDist = 999;
+    if (diff.id === "worldClass" && this.config.sessionMode === "race" && this.phase === "racing" && timeS > 1.8) {
+      for (let k = 0; k < this.aiCars.length; k++) {
+        const cand = this.aiCars[k];
+        if (cand.wipedOut) continue;
+        let dTC = cand.t - this.trackT;
+        if (dTC > 0.5) dTC -= 1;
+        if (dTC < -0.5) dTC += 1;
+        const dSC = dTC * L;
+        if (dSC > 1.2 && dSC < 24 && dSC < wcFrontDist) {
+          wcFrontDist = dSC;
+          wcFrontBlockerId = cand.id;
+        }
+      }
+      for (let k = 0; k < this.aiCars.length; k++) {
+        const cand = this.aiCars[k];
+        if (cand.wipedOut || cand.id === wcFrontBlockerId) continue;
+        let dTC = cand.t - this.trackT;
+        if (dTC > 0.5) dTC -= 1;
+        if (dTC < -0.5) dTC += 1;
+        const dSC = dTC * L;
+        if (dSC >= -16 && dSC <= 12 && Math.abs(dSC) < wcFlankDist) {
+          wcFlankDist = Math.abs(dSC);
+          wcFlankPartnerId = cand.id;
+        }
+        if (dSC < -2.0 && dSC > -58 && -dSC < wcRearDist && cand.id !== wcFlankPartnerId) {
+          wcRearDist = -dSC;
+          wcRearHunterId = cand.id;
+        }
+      }
+    }
+
     for (let i = 0; i < this.aiCars.length; i++) {
       const ai = this.aiCars[i];
       const pers = ai.personality || { consistency: 0.88, riskFactor: 1, defendMult: 1, driftAppetite: 0.7, cornerLineBias: 1 };
       if (ai.wipedOut) {
+        ai.ersActive = false;
         ai.driftActive = false;
         ai.driftLevel = 0;
         ai.driftCharge = 0;
@@ -5624,7 +5808,7 @@ class SimEngine {
 
       const aiDmgPenalty = 1 - (ai.frontWingDamage ?? 0) * 0.06 - (1 - ai.integrity / 100) * 0.07;
       const pushPace = ai.basePace * (1 + ai.attackPush * 0.045) * Math.max(0.84, aiDmgPenalty);
-      let targetSpd = (93 + (ai.drsActive ? 4.8 : 0)) * pushPace;
+      let targetSpd = (91 + (ai.drsActive ? 3.4 : 0)) * pushPace;
       for (let look = 1; look <= 60; look++) {
         const sa = this.circuit.samples[(idx + look) % N];
         const c = Math.abs(sa.curvature);
@@ -5738,34 +5922,40 @@ class SimEngine {
         const latDistProj = Math.abs(ai.lateralOffset - projPlayerLat);
         const playerSteeringAtAi = (this.latOff < ai.lateralOffset && playerLatVel > 2.8) || (this.latOff > ai.lateralOffset && playerLatVel < -2.8);
         playerIsCrash = this.phase === "wipedout" || Math.abs(this.spinVel) > 0.5 || this.airY > 0.55 || (timeS > 4 && this.speed < 20);
+        const isWorldClass = diff.id === "worldClass";
 
-        const rearDive = this.phase === "racing" && dSignedPlayer < -2.0 && dSignedPlayer > -diff.awarenessRange && (
+        const rearDive = !isWorldClass && this.phase === "racing" && dSignedPlayer < -2.0 && dSignedPlayer > -diff.awarenessRange && (
           (ttcRear < diff.ttcWindow && closingFromBehind > 13.0 && (latDistNow < 3.05 || latDistProj < 3.15)) ||
           (dSignedPlayer > -11.5 && closingFromBehind > 7.5 && Math.min(latDistNow, latDistProj) < 2.65) ||
           (ai.driftActive && dSignedPlayer > -16 && closingFromBehind > 6.5 && Math.min(latDistNow, latDistProj) < 3.1) ||
           ((playerIsCrash || playerSteeringAtAi) && dSignedPlayer > -22 && latDistProj < 3.25)
         );
         const sideLunge = this.phase === "racing" && Math.abs(dSignedPlayer) <= 7.2 && (
-          (playerSteeringAtAi && latDistNow < 3.65) ||
-          latDistNow < (ai.driftActive ? 2.75 : 2.38) ||
-          (playerIsCrash && latDistNow < 3.85)
+          isWorldClass
+            ? ((playerIsCrash && latDistNow < 3.85) || (playerSteeringAtAi && latDistNow < 2.25))
+            : ((playerSteeringAtAi && latDistNow < 3.65) || latDistNow < (ai.driftActive ? 2.75 : 2.38) || (playerIsCrash && latDistNow < 3.85))
         );
         const aheadThreat = dSignedPlayer > 0.2 && dSignedPlayer < (playerIsCrash ? 115 : diff.awarenessRange) && (
           playerIsCrash ||
-          (ttcFront < diff.ttcWindow * 1.25 && closingFromAhead > 11.0 && Math.min(latDistNow, latDistProj) < 3.05) ||
-          (this.brakeS > 0.65 && dSignedPlayer < 30 && closingFromAhead > 6.5 && latDistProj < 2.85)
+          (ttcFront < diff.ttcWindow * 1.25 && closingFromAhead > 11.0 && Math.min(latDistNow, latDistProj) < (isWorldClass ? 2.65 : 3.05)) ||
+          (this.brakeS > 0.65 && dSignedPlayer < 30 && closingFromAhead > 6.5 && latDistProj < (isWorldClass ? 2.55 : 2.85))
         );
 
         if (rearDive || sideLunge || aheadThreat) {
           playerDodgeThreat = true;
           hasCrashHazard = true;
           ai.defendTimer = 0;
-          ai.dodgeHoldT = Math.max(ai.dodgeHoldT, diff.id === "worldClass" ? 0.55 : 0.45);
+          ai.dodgeHoldT = Math.max(ai.dodgeHoldT, isWorldClass ? 0.35 : 0.45);
           if (ai.dodgeSide === 0 && Math.abs(ai.lateralOffset - this.latOff) > 0.35) {
             ai.dodgeSide = ai.lateralOffset >= this.latOff ? 1 : -1;
           }
           playerThreatType = aheadThreat ? "ahead" : (sideLunge && Math.abs(dSignedPlayer) <= 6.2 ? "side" : "rear");
         }
+
+        const aiRole = isWorldClass
+          ? (ai.id === wcFrontBlockerId ? "blocker" : ai.id === wcFlankPartnerId ? "flanker" : ai.id === wcRearHunterId ? "hunter" : (dSignedPlayer < -8 && dSignedPlayer > -70 ? "pack" : ""))
+          : "";
+        ai.teamRole = aiRole;
 
         if (dSignedPlayer > 0.2 && dSignedPlayer < (playerIsCrash || aheadThreat ? 115 : 40)) {
           const isHighRisk = playerIsCrash || aheadThreat;
@@ -5775,22 +5965,48 @@ class SimEngine {
             nearestLat = this.latOff;
             nearestSpd = this.phase === "wipedout" ? 0 : this.speed;
           }
-          if (!isHighRisk && ai.dodgeHoldT <= 0 && ai.speed + 1.5 > this.speed) ai.attackPush = Math.max(ai.attackPush, ai.aggression);
+          if (!isHighRisk && ai.dodgeHoldT <= 0 && (isWorldClass || ai.speed + 1.5 > this.speed)) {
+            ai.attackPush = Math.max(ai.attackPush, isWorldClass ? Math.max(0.85, ai.aggression) : ai.aggression);
+          }
+          if (isWorldClass && !isHighRisk && this.phase === "racing") {
+            if (aiRole === "flanker" || aiRole === "hunter") {
+              const attackSide = this.latOff >= 0 ? -1 : 1;
+              if (dSignedPlayer < 26) {
+                desOff = THREE.MathUtils.clamp(this.latOff + attackSide * (aiRole === "flanker" ? 2.45 : 2.95), -maxLat, maxLat);
+              } else if (Math.abs(curvNow) < 0.0045) {
+                desOff = THREE.MathUtils.clamp(this.latOff, -maxLat, maxLat);
+              }
+              ai.attackPush = Math.max(ai.attackPush, 1.0);
+            } else if (aiRole === "pack" && Math.abs(curvNow) < 0.0045 && nearestGap < 55) {
+              desOff = THREE.MathUtils.lerp(desOff, nearestLat, 0.72);
+              ai.attackPush = Math.max(ai.attackPush, 0.85);
+            }
+          }
         } else if (!playerIsCrash && !playerDodgeThreat && ai.dodgeHoldT <= 0 && this.phase === "racing" && Math.abs(dSignedPlayer) <= 4.8) {
           playerAlongside = true;
           const leftRoom = this.latOff - -maxLat;
           const rightRoom = maxLat - this.latOff;
           const sideSign = (ai.lateralOffset >= this.latOff && rightRoom > 2.4) || leftRoom <= 2.4 ? (rightRoom > leftRoom ? 1 : -1) : -1;
-          desOff = THREE.MathUtils.clamp(this.latOff + sideSign * 2.55, -maxLat, maxLat);
-          ai.attackPush = Math.max(ai.attackPush, ai.aggression * 0.75);
-        } else if (!playerIsCrash && !playerDodgeThreat && ai.dodgeHoldT <= 0 && this.phase === "racing" && dSignedPlayer < -4.8 && dSignedPlayer > -22 && this.speed > ai.speed - 2) {
-          if (ai.defendTimer <= 0) {
-            const defendTarget = Math.abs(idealOff) > 1 ? Math.sign(idealOff) : (this.latOff >= ai.lateralOffset ? -1 : 1);
-            ai.defendSide = defendTarget;
-            ai.defendTimer = 1.65;
+          const crowdGap = isWorldClass ? 2.18 : 2.55;
+          desOff = THREE.MathUtils.clamp(this.latOff + sideSign * crowdGap, -maxLat, maxLat);
+          ai.attackPush = Math.max(ai.attackPush, isWorldClass ? 1.0 : ai.aggression * 0.75);
+        } else if (!playerIsCrash && !playerDodgeThreat && ai.dodgeHoldT <= 0 && this.phase === "racing" && dSignedPlayer < -1.5 && dSignedPlayer > -26 && (isWorldClass || this.speed > ai.speed - 2)) {
+          if (isWorldClass && aiRole === "blocker") {
+            // World Class Blocker mirrors player's overtake lane & sets up pincer pinch with teammate
+            const mirrorTarget = THREE.MathUtils.clamp(this.latOff * 0.88 + Math.sign(idealOff || 1) * 0.35, -maxLat * 0.82, maxLat * 0.82);
+            desOff = THREE.MathUtils.lerp(desOff, mirrorTarget, 0.82);
+            if (wcFlankPartnerId && -dSignedPlayer > 4.2 && -dSignedPlayer < 14 && Math.abs(ai.lateralOffset - this.latOff) < 2.9 && Math.abs(curvNow) < 0.007) {
+              targetSpd = Math.min(targetSpd, Math.max(30, this.speed * 0.94));
+            }
+          } else {
+            if (ai.defendTimer <= 0) {
+              const defendTarget = Math.abs(idealOff) > 1 ? Math.sign(idealOff) : (this.latOff >= ai.lateralOffset ? -1 : 1);
+              ai.defendSide = defendTarget;
+              ai.defendTimer = isWorldClass ? 1.15 : 1.65;
+            }
+            const fairInsideBlock = THREE.MathUtils.clamp(ai.defendSide * Math.min(maxLat * 0.65, 4.5), -maxLat * 0.76, maxLat * 0.76);
+            desOff = THREE.MathUtils.lerp(desOff, fairInsideBlock, THREE.MathUtils.clamp(0.55 * ai.aggression * (ai.defendMult || 1) * (isWorldClass ? 1.25 : 1), 0.25, 0.88));
           }
-          const fairInsideBlock = THREE.MathUtils.clamp(ai.defendSide * Math.min(maxLat * 0.58, 4.2), -maxLat * 0.72, maxLat * 0.72);
-          desOff = THREE.MathUtils.lerp(desOff, fairInsideBlock, THREE.MathUtils.clamp(0.55 * ai.aggression * (ai.defendMult || 1), 0.2, 0.8));
         }
       }
 
@@ -5993,6 +6209,9 @@ class SimEngine {
               z: ai.pos.z - fz * 2.25,
               severity: 0.55 + tier * 0.12,
               kind: "driftSpark",
+              mode: "boost",
+              dx: fx, dz: fz,
+              carSpeed: ai.speed,
               rgb: boostPalette
             });
           }
@@ -6005,17 +6224,22 @@ class SimEngine {
           const matchCurv = THREE.MathUtils.clamp(curvInDriftDir / 0.014, 0, 1.4);
           ai.driftCharge += (0.78 + matchCurv * 0.72) * (0.9 + (ai.driftAppetite ?? ai.aggression) * 0.25) * dt;
           ai.driftLevel = ai.driftCharge >= 2.0 ? 3 : ai.driftCharge >= 1.2 ? 2 : ai.driftCharge >= 0.55 ? 1 : 0;
-          if (Math.random() < dt * (14 + ai.driftLevel * 10)) {
+          if (Math.random() < dt * (18 + ai.driftLevel * 12)) {
             const sparkPalette = [[1.05, 1.05, 1.05], [0.25, 0.95, 1.65], [1.6, 0.78, 0.12], [1.5, 0.28, 1.55]][ai.driftLevel];
             const fx = -Math.sin(ai.yaw), fz = -Math.cos(ai.yaw);
             const rx = Math.cos(ai.yaw), rz = -Math.sin(ai.yaw);
-            const side = Math.random() < 0.5 ? -0.82 : 0.82;
+            const sideSign = Math.random() < 0.5 ? -1 : 1;
+            const side = sideSign * 0.82;
             this.pendingImpacts.push({
               x: ai.pos.x - fx * 1.9 + rx * side,
               y: ai.pos.y + 0.12,
               z: ai.pos.z - fz * 1.9 + rz * side,
               severity: 0.3 + ai.driftLevel * 0.16,
               kind: "driftSpark",
+              mode: "drift",
+              dx: fx, dz: fz,
+              sx: rx * sideSign, sz: rz * sideSign,
+              carSpeed: ai.speed,
               rgb: sparkPalette
             });
           }
@@ -6023,7 +6247,7 @@ class SimEngine {
       }
       if (ai.driftBoostT > 0) {
         targetSpd += [0, 6.5, 11, 15.5][ai.driftBoostTier] * diff.driftBoostUse;
-        if (Math.random() < dt * 18) {
+        if (Math.random() < dt * 24) {
           const fx = -Math.sin(ai.yaw), fz = -Math.cos(ai.yaw);
           const boostPalette = [[1, 1, 1], [0.25, 0.95, 1.65], [1.6, 0.78, 0.12], [1.5, 0.28, 1.55]][ai.driftBoostTier];
           this.pendingImpacts.push({
@@ -6032,6 +6256,9 @@ class SimEngine {
             z: ai.pos.z - fz * 2.2,
             severity: 0.3 + ai.driftBoostTier * 0.1,
             kind: "driftSpark",
+            mode: "boost",
+            dx: fx, dz: fz,
+            carSpeed: ai.speed,
             rgb: boostPalette
           });
         }
@@ -6110,13 +6337,75 @@ class SimEngine {
       }
 
       ai.spinVel *= Math.exp(-3.4 * dt);
-      const boostAccelMult = ai.driftBoostT > 0 ? [1, 1.28, 1.42, 1.58][ai.driftBoostTier] : (playerDodgeThreat && playerThreatType === "rear" ? 1.35 : 1);
-      const launchErsActive = timeS < 7.5 ? (1 + (diff.launchErsMult || 0) * (1 - Math.max(0, timeS - 3.5) / 4.0)) : 1;
+
+      // AI ERS Battery & Strategic Boost Deployment (saves battery at start/T1; budgets across the whole race; counters player boosts)
+      const ersAggr = diff.ersAggression ?? 0.65;
+      const ersReserveMin = diff.id === "worldClass" ? 26 : diff.id === "pro" ? 34 : 42;
+      const startFloorActive = timeS < 16 ? 72 : timeS < 30 ? THREE.MathUtils.lerp(72, 0, (timeS - 16) / 14) : 0;
+      const startFloorEntry = timeS < 16 ? 78 : timeS < 30 ? THREE.MathUtils.lerp(78, 0, (timeS - 16) / 14) : 0;
+      const startFloor = ai.ersActive ? startFloorActive : startFloorEntry;
+      const straightExit = timeS > 6.5 && Math.abs(curvNow) < 0.0055 && Math.abs(curvBehind) > 0.007 && ai.speed < 58 && ai.speed > 18 && Math.abs(curvAhead) < 0.0065;
+      const playerAttackGap = this.config.sessionMode === "race" && dSignedPlayer > 1.5 && dSignedPlayer < 45;
+      const straightAttack = (playerAttackGap ? timeS > 8.5 : timeS > 13.5) && Math.abs(curvNow) < 0.0036 && Math.abs(curvAhead) < 0.0042 && ai.speed > 34 && (nearestGap < 34 || playerAttackGap);
+      const counterPlayerBoost = timeS > 5.5 && this.config.sessionMode === "race" && playerAnyBoost && Math.abs(dSignedPlayer) < 55 && Math.abs(curvNow) < 0.0065;
+      const worldClassStrike = timeS > 7.5 && diff.id === "worldClass" && (ai.teamRole === "flanker" || ai.teamRole === "hunter" || (ai.teamRole === "blocker" && counterPlayerBoost)) && Math.abs(dSignedPlayer) < 42 && Math.abs(curvNow) < 0.006;
+      const counterMin = Math.max(startFloor, ai.ersActive ? 20 : 30);
+      const strikeMin = Math.max(startFloor, ai.ersActive ? 22 : 34);
+      const exitMin = Math.max(startFloor, ai.ersActive ? Math.max(24, ersReserveMin - 6) : Math.max(34, ersReserveMin + 4));
+      const attackMin = Math.max(startFloor, ai.ersActive ? Math.max(30, ersReserveMin) : Math.max(42, ersReserveMin + 10));
+      const drsMin = Math.max(startFloor, ai.ersActive ? 46 : 58);
+      const shouldDeployErs = timeS > 5.5 && this.phase === "racing" && ai.mistakeTimer <= 0 && !ai.braking && targetSpd > ai.speed + 1.2 && (
+        (counterPlayerBoost && ai.ers > counterMin) ||
+        (worldClassStrike && ai.ers > strikeMin) ||
+        (straightExit && ai.ers > exitMin) ||
+        (straightAttack && ai.ers > attackMin) ||
+        (ai.drsActive && ai.ers > drsMin && Math.abs(curvAhead) < 0.004 && Math.random() < ersAggr)
+      );
+      if (shouldDeployErs) {
+        ai.ersActive = true;
+        ai.ers = Math.max(0, (ai.ers ?? 100) - 7.8 * dt);
+      } else {
+        ai.ersActive = false;
+        const regen = ai.braking ? 15.0 : 2.4;
+        ai.ers = Math.min(100, (ai.ers ?? 100) + regen * dt);
+      }
+
+      // Slipstream aero tow behind cars directly ahead
+      let aiTowBonus = 0;
+      for (const h of hazards) {
+        if (!h.isCrash && h.dAhead > 3 && h.dAhead < 55 && Math.abs(ai.lateralOffset - h.lat) < 2.8) {
+          aiTowBonus = Math.max(aiTowBonus, (1 - h.dAhead / 55) * 2.8);
+        }
+      }
+      if (ai.ersActive) {
+        targetSpd += (ai.drsActive ? 3.2 : 4.2) * (0.7 + ersAggr * 0.3);
+        if (Math.random() < dt * 26) {
+          const fx = -Math.sin(ai.yaw), fz = -Math.cos(ai.yaw);
+          this.pendingImpacts.push({
+            x: ai.pos.x - fx * 2.2,
+            y: ai.pos.y + 0.22,
+            z: ai.pos.z - fz * 2.2,
+            severity: 0.4,
+            kind: "driftSpark",
+            mode: "boost",
+            dx: fx, dz: fz,
+            carSpeed: ai.speed,
+            rgb: [0.22, 0.88, 1.65]
+          });
+        }
+      }
+      targetSpd += aiTowBonus;
+
+      const driftBoostAccel = ai.driftBoostT > 0 ? [1, 1.15, 1.24, 1.32][ai.driftBoostTier] : 1;
+      const ersBoostAccel = ai.ersActive ? (1.10 + ersAggr * 0.14) : 1;
+      const dodgeEscapeAccel = (playerDodgeThreat && playerThreatType === "rear") ? 1.25 : 1;
+      const boostAccelMult = Math.min(1.42, driftBoostAccel * ersBoostAccel * dodgeEscapeAccel);
+      const launchErsActive = timeS < 7.2 ? (1 + (diff.launchErsMult || 0) * (1 - Math.max(0, timeS - 3.5) / 3.7)) : 1;
       const baseCurveAccel = ai.speed < 26
-        ? THREE.MathUtils.lerp(15.2, 18.6, ai.speed / 26)
+        ? THREE.MathUtils.lerp(17.6, 20.6, ai.speed / 26)
         : ai.speed < 52
-          ? THREE.MathUtils.lerp(18.6, 9.6, (ai.speed - 26) / 26)
-          : THREE.MathUtils.lerp(9.6, 3.6, Math.min(1, (ai.speed - 52) / 40));
+          ? THREE.MathUtils.lerp(20.6, 10.4, (ai.speed - 26) / 26)
+          : THREE.MathUtils.lerp(10.4, 3.8, Math.min(1, (ai.speed - 52) / 40));
       if (ai.speed < targetSpd) {
         ai.speed = Math.min(targetSpd, ai.speed + baseCurveAccel * pushPace * boostAccelMult * launchErsActive * dt);
         ai.braking = false;
@@ -6153,7 +6442,7 @@ class SimEngine {
         : THREE.MathUtils.clamp(df * 2.1, -0.3, 0.3);
       ai.roll = THREE.MathUtils.lerp(ai.roll, THREE.MathUtils.clamp(-s.curvature * ai.speed * 0.025, -0.04, 0.04), 1 - Math.exp(-10 * dt));
       ai.wheelSpin += ai.speed / WHEEL_R * dt;
-      ai.drsActive = isTInDrsZone(this.circuit, ai.t) && ai.speed > 45;
+      ai.drsActive = isTInDrsZone(this.circuit, ai.t) && ai.speed > 42 && (nearestGap < 50 || (this.config.sessionMode === "race" && dSignedPlayer > 0 && dSignedPlayer < 55) || ai.lap === 1);
     }
   }
   resolveCollisions() {
@@ -6226,21 +6515,23 @@ class SimEngine {
       _rgt.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
       const lx = dx * _rgt.x + dz * _rgt.z;
       const lz = dx * _fwd.x + dz * _fwd.z;
-      if (Math.abs(lx) < 2.02 && Math.abs(lz) < 4.55) {
+      const hitW = ai.wipedOut ? 1.72 : 2.02;
+      const hitL = ai.wipedOut ? 4.25 : 4.55;
+      if (Math.abs(lx) < hitW && Math.abs(lz) < hitL) {
         const pVx = -Math.sin(this.headingVelYaw) * this.speed;
         const pVz = -Math.cos(this.headingVelYaw) * this.speed;
         const aiVelYaw = !ai.wipedOut && Number.isFinite(ai.motionYaw) ? ai.motionYaw : ai.yaw;
         const aVx = -Math.sin(aiVelYaw) * ai.speed;
         const aVz = -Math.cos(aiVelYaw) * ai.speed;
         const relSpd = Math.hypot(pVx - aVx, pVz - aVz);
-        const sidePen = 2.02 - Math.abs(lx);
-        const longPen = 4.55 - Math.abs(lz);
+        const sidePen = hitW - Math.abs(lx);
+        const longPen = hitL - Math.abs(lz);
         const isNoseOrRear = sidePen >= longPen;
         const contactX = (this.pos.x + ai.pos.x) * 0.5;
         const contactY = (this.pos.y + ai.pos.y) * 0.5 + 0.28;
         const contactZ = (this.pos.z + ai.pos.z) * 0.5;
-        // Crashing into a DNF wreck always wipes out the player too
-        if (this.phase === "racing" && ai.wipedOut && Math.max(this.speed, relSpd) >= 4.5) {
+        // Crashing hard into a DNF wreck wipes out standard cars, whereas slow brushes just damage & bash past
+        if (this.phase === "racing" && ai.wipedOut && relSpd >= 10.5 && !this.infiniteDurability) {
           this.triggerWipeout(`Crashed into DNF wreck (${ai.livery.driverCode})`, lx >= 0 ? 1 : -1, contactX, contactY, contactZ);
           return;
         }
@@ -6258,10 +6549,12 @@ class SimEngine {
           const rwCol = isPlayerNose ? rawDmg * (lx <= 0.3 ? 1.65 : 0.75) : (!isPlayerRear && lx < 0 ? rawDmg * 1.2 : 0);
           const chCol = rawDmg * (isPlayerNose || isPlayerRear ? 0.9 : 1.0);
           const puCol = isPlayerRear ? rawDmg * 1.45 : (!isPlayerNose ? rawDmg * 0.4 : rawDmg * 0.2);
-          const isTerminal = relSpd >= 15.5 * durScale ||
+          const isTerminal = !this.infiniteDurability && (
+            relSpd >= 15.5 * durScale ||
             (isPlayerNose && relSpd >= 9.5 * durScale && this.speed > 36) ||
             this.chassisHealth - chCol / this.durabilityMult <= 0 ||
-            this.powerUnitHealth - puCol / this.durabilityMult <= 0;
+            this.powerUnitHealth - puCol / this.durabilityMult <= 0
+          );
           if (isTerminal) {
             if (!ai.wipedOut && (relSpd >= 11 || isNoseOrRear)) {
               ai.wipedOut = true;
@@ -6278,6 +6571,9 @@ class SimEngine {
           this.chassisHealth = Math.max(1, this.chassisHealth);
           this.powerUnitHealth = Math.max(1, this.powerUnitHealth);
           this.syncOverallIntegrity();
+          if (this.infiniteDurability) {
+            this.speed *= 0.90;
+          }
           const sev = THREE.MathUtils.clamp(relSpd / 14, 0.22, 0.92);
           this.hitShake = Math.max(this.hitShake, sev * 0.85);
           this.spinVel += (lx >= 0 ? 1 : -1) * (0.65 + sev * 1.65);
@@ -6302,15 +6598,15 @@ class SimEngine {
           const p = Math.sign(lx || 1) * sidePen * 0.52;
           this.pos.addScaledVector(_rgt, p);
           ai.lateralOffset = THREE.MathUtils.clamp(ai.lateralOffset - p * 0.45, -maxLat, maxLat);
-          this.speed *= 0.98;
+          if (!this.infiniteDurability) this.speed *= 0.98;
         } else {
           this.pos.addScaledVector(_fwd, Math.sign(lz || 1) * longPen * 0.55);
-          this.speed *= lz < 0 ? 0.84 : 0.95;
+          if (!this.infiniteDurability) this.speed *= lz < 0 ? 0.84 : 0.95;
           if (lz > 0 && !ai.wipedOut) ai.speed *= 0.9;
         }
         resolveTrackBarriers(this.circuit, this.pos, prevCX, prevCZ, prevCY, this.pos.y, 1.05);
         const snap = findClosestSample(this.circuit, this.pos, this.trackT);
-        this.trackT = snap.sample.t;
+        this.syncTrackProgress(snap.sample.t);
         this.latOff = snap.lateralOffset;
         if (this.airY <= 0.05) {
           const wallSideC = this.latOff < 0 ? snap.sample.leftWallDist : snap.sample.rightWallDist;
@@ -6329,8 +6625,15 @@ class SimEngine {
   }
   getPosition() {
     if (this.config.sessionMode === "timetrial") return 1;
+    const playerWiped = this.phase === "wipedout";
     let p = 1;
-    for (const ai of this.aiCars) if (ai.totalProgress > this.totalProgress) p++;
+    for (const ai of this.aiCars) {
+      if (playerWiped) {
+        if (!ai.wipedOut || ai.totalProgress > this.totalProgress) p++;
+      } else {
+        if (!ai.wipedOut && ai.totalProgress > this.totalProgress) p++;
+      }
+    }
     return p;
   }
   snapshot() {
@@ -6346,7 +6649,7 @@ class SimEngine {
     const standings = all.map((r, i) => ({
       ...r,
       position: i + 1,
-      gapSeconds: i === 0 ? 0 : Math.max(0.05, (leadP - r.totalProgress) * this.circuit.totalLength / 62)
+      gapSeconds: (r.wipedOut || i === 0) ? 0 : Math.max(0.05, (leadP - r.totalProgress) * this.circuit.totalLength / 62)
     }));
     const fwdX = -Math.sin(this.yaw);
     const fwdZ = -Math.cos(this.yaw);
@@ -6893,7 +7196,7 @@ const app = (() => {
     if (!Object.keys(clean).length) return;
     state.config = enforceOwnedPartsOnBuild({ ...DEFAULT_CONFIG, ...clean, steerSens: state.settings.steerSens, aiDifficulty: state.settings.aiDifficulty });
     state.cpuFormat = state.config.sessionMode === "timetrial" ? "timetrial" : (state.config.totalLaps === 1 ? "blitz" : "grandprix");
-    audio.setEvMode(isTeslaRoadsterActive(state.config));
+    audio.setEvMode(isSpecialEvActive(state.config));
     try {
       localStorage.setItem(CAR_BUILD_STORAGE_KEY, JSON.stringify(sanitizeCarBuild(state.config)));
     } catch {}
@@ -6965,6 +7268,7 @@ const app = (() => {
   let garageDockCollapsed = false;
   let playerCar = null;
   let aiCarInstances = [];
+  let remotePlayerCars = new Map();
   let finishedModalShown = false;
   let wipeoutModalShown = false;
 
@@ -6974,6 +7278,7 @@ const app = (() => {
   let matchUnsub = null;
   let matchSyncTimer = 0;
   let matchPersistedSession = false;
+  let matchLaunching = false;
   let matchFeed = [];
   let matchStatusMsg = "";
   let matchStatusKind = "info";
@@ -7048,8 +7353,117 @@ const app = (() => {
       brk: BRAKE_SPECS[cfg.brakesId] ?? BRAKE_SPECS["carbon-sprint"],
       rim: RIM_SPECS[cfg.rimId] ?? RIM_SPECS["aero-disc"],
       finish: CHASSIS_FINISH_SPECS[cfg.chassisFinishId] ?? CHASSIS_FINISH_SPECS["gloss-metallic"],
-      isTeslaRoadster: isTeslaRoadsterActive(cfg)
+      isTeslaRoadster: isTeslaRoadsterActive(cfg),
+      isCybertruck: isCybertruckActive(cfg)
     };
+  }
+
+  function clearRemotePlayerCars() {
+    for (const entry of remotePlayerCars.values()) {
+      scene.remove(entry.inst.root);
+      entry.inst.dispose();
+    }
+    remotePlayerCars.clear();
+  }
+
+  function lerpAngleRad(from, to, alpha) {
+    let diff = to - from;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    return from + diff * alpha;
+  }
+
+  function updateRemotePlayerCars(dt) {
+    if (!activeMatch || !Array.isArray(activeMatch.participants) || state.screen !== "race") {
+      if (remotePlayerCars.size > 0) clearRemotePlayerCars();
+      return;
+    }
+    const circuit = getCircuitData(state.circuitId);
+    const activeIds = new Set();
+    const defaultSpecs = getVisualSpecs(DEFAULT_CONFIG);
+    const alpha = 1 - Math.exp(-12 * Math.max(0.001, dt));
+    let slotIdx = 0;
+
+    for (const p of activeMatch.participants) {
+      if (!p || !p.driverId || p.driverId === localDriverId) continue;
+      activeIds.add(p.driverId);
+
+      let entry = remotePlayerCars.get(p.driverId);
+      const teamHex = /^#[0-9A-Fa-f]{6}$/.test(p.teamColor || "") ? p.teamColor : "#38BDF8";
+      if (!entry) {
+        const matched = F1_LIVERIES.find((l) => l.primaryColor.toLowerCase() === teamHex.toLowerCase());
+        const livery = matched
+          ? matched
+          : { ...F1_LIVERIES[slotIdx % F1_LIVERIES.length], primaryColor: teamHex, driverCode: p.driverCode || "ONL" };
+        const inst = spawnCarInstance(sharedGeos, livery, "medium", defaultSpecs, textures);
+        scene.add(inst.root);
+        const sample = circuit.sampleAtT(Number(p.trackT) || 0);
+        const fallbackYaw = Math.atan2(-sample.tangent.x, -sample.tangent.z);
+        const lat = (slotIdx % 2 === 0 ? 1 : -1) * 2.2;
+        const initX = Number.isFinite(Number(p.x)) ? Number(p.x) : sample.point.x + sample.right.x * lat;
+        const initY = Number.isFinite(Number(p.y)) ? Number(p.y) : sample.point.y + 0.04;
+        const initZ = Number.isFinite(Number(p.z)) ? Number(p.z) : sample.point.z + sample.right.z * lat;
+        const initYaw = Number.isFinite(Number(p.yaw)) ? Number(p.yaw) : fallbackYaw;
+        entry = {
+          inst,
+          pos: new THREE.Vector3(initX, initY, initZ),
+          targetPos: new THREE.Vector3(initX, initY, initZ),
+          yaw: initYaw,
+          targetYaw: initYaw,
+          speed: Number.isFinite(Number(p.speed)) ? Number(p.speed) : 0,
+          wheelSpin: 0,
+          lastLat: lat,
+        };
+        remotePlayerCars.set(p.driverId, entry);
+      }
+
+      if (Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.z))) {
+        const fallbackSample = circuit.sampleAtT(Number(p.trackT) || 0);
+        entry.targetPos.set(
+          Number(p.x),
+          Number.isFinite(Number(p.y)) ? Number(p.y) : fallbackSample.point.y + 0.04,
+          Number(p.z)
+        );
+        entry.targetYaw = Number.isFinite(Number(p.yaw))
+          ? Number(p.yaw)
+          : Math.atan2(-fallbackSample.tangent.x, -fallbackSample.tangent.z);
+      } else {
+        const sample = circuit.sampleAtT(Number(p.trackT) || 0);
+        entry.targetPos.set(
+          sample.point.x + sample.right.x * entry.lastLat,
+          sample.point.y + 0.04,
+          sample.point.z + sample.right.z * entry.lastLat
+        );
+        entry.targetYaw = Math.atan2(-sample.tangent.x, -sample.tangent.z);
+      }
+      entry.speed = Number.isFinite(Number(p.speed)) ? Number(p.speed) : 0;
+
+      if (entry.pos.distanceToSquared(entry.targetPos) > 900) {
+        entry.pos.copy(entry.targetPos);
+        entry.yaw = entry.targetYaw;
+      } else {
+        entry.pos.lerp(entry.targetPos, alpha);
+        entry.yaw = lerpAngleRad(entry.yaw, entry.targetYaw, alpha);
+      }
+      entry.wheelSpin += (entry.speed / WHEEL_R) * dt;
+
+      const m = entry.inst;
+      m.root.position.copy(entry.pos);
+      m.root.rotation.order = "YXZ";
+      m.root.rotation.y = entry.yaw;
+      m.root.rotation.z = 0;
+      for (const w of m.wheels) w.rotation.x = -entry.wheelSpin;
+      m.rearLightMat.emissiveIntensity = p.status === "dnf" ? 2.4 : entry.speed < 2 ? 1.8 : 0.25;
+      slotIdx++;
+    }
+
+    for (const [driverId, entry] of remotePlayerCars.entries()) {
+      if (!activeIds.has(driverId)) {
+        scene.remove(entry.inst.root);
+        entry.inst.dispose();
+        remotePlayerCars.delete(driverId);
+      }
+    }
   }
 
   function clearAiCars() {
@@ -7058,6 +7472,7 @@ const app = (() => {
       c.dispose();
     }
     aiCarInstances = [];
+    clearRemotePlayerCars();
   }
 
   function buildSceneForCircuit(id) {
@@ -7097,9 +7512,11 @@ const app = (() => {
     }
     builtGarage.group.visible = true;
     lighting.applyGarageLighting();
-    const livery = isTeslaRoadsterActive(state.config)
-      ? TESLA_ROADSTER_SPEC
-      : (F1_LIVERIES.find((l) => l.id === state.config.liveryId) || F1_LIVERIES[0]);
+    const livery = isCybertruckActive(state.config)
+      ? CYBERTRUCK_SPEC
+      : isTeslaRoadsterActive(state.config)
+        ? TESLA_ROADSTER_SPEC
+        : (F1_LIVERIES.find((l) => l.id === state.config.liveryId) || F1_LIVERIES[0]);
     builtGarage.setAccentColor(livery.accentColor);
   }
 
@@ -7141,6 +7558,12 @@ const app = (() => {
     hopTimer: 0,
     hopY: 0,
     boostActive: false,
+    driftActive: false,
+    driftDir: 0,
+    driftCharge: 0,
+    driftLevel: 0,
+    driftSlip: 0,
+    driftBoostTier: 0,
     driftBoostT: 0,
     airY: 0,
     airVelY: 0,
@@ -7197,6 +7620,12 @@ const app = (() => {
     previewDrive.hopTimer = 0;
     previewDrive.hopY = 0;
     previewDrive.boostActive = false;
+    previewDrive.driftActive = false;
+    previewDrive.driftDir = 0;
+    previewDrive.driftCharge = 0;
+    previewDrive.driftLevel = 0;
+    previewDrive.driftSlip = 0;
+    previewDrive.driftBoostTier = 0;
     previewDrive.driftBoostT = 0;
     previewDrive.airY = 0;
     previewDrive.airVelY = 0;
@@ -7618,7 +8047,7 @@ const app = (() => {
         const nearInsideWall = Math.abs(simInst.latOff) > wallSafeMargin && simInst.latOff * dDir < 0;
         const nearOutsideWall = Math.abs(simInst.latOff) > wallSafeMargin + 0.3 && simInst.latOff * dDir > 0;
         const overRotated = driftHeadingErr * dDir < -0.24 || driftHeadingErr * dDir > 0.22;
-        const counterSteer = curSteer * dDir < -0.12;
+        const counterSteer = rawSteer * dDir < -0.12;
         const manualReleased = !assists.lineAssist && Math.abs(rawSteer) < 0.05;
 
         if (
@@ -7636,18 +8065,6 @@ const app = (() => {
           !manualReleased
         ) {
           driftBtn = true;
-          // Curvature-matched steer damping when driving without Line Assist so drift holds the actual turn arc instead of snapping into barriers
-          if (!assists.lineAssist && Math.abs(rawSteer) >= 0.05) {
-            const estMaxYaw = Math.max(0.45, (28 + Math.min(22, simInst.speed * 0.28)) / Math.max(simInst.speed, 14));
-            const arcYaw = -curv12 * simInst.speed;
-            const idealDriftSteer = THREE.MathUtils.clamp((arcYaw / estMaxYaw) + driftHeadingErr * 1.4, -1, 1);
-            const wallRepel = Math.abs(simInst.latOff) > wallSafeMargin * 0.85
-              ? THREE.MathUtils.clamp((simInst.latOff - Math.sign(simInst.latOff) * wallSafeMargin * 0.85) * 0.35, -0.55, 0.55)
-              : 0;
-            const stabilized = THREE.MathUtils.clamp(curSteer * 0.45 + idealDriftSteer * 0.55 + wallRepel, -1, 1);
-            stL = Math.max(0, stabilized);
-            stR = Math.max(0, -stabilized);
-          }
         }
       }
       // Prevent residual drift boost surge from carrying too much speed into a tight upcoming turn
@@ -8492,6 +8909,28 @@ const app = (() => {
       renderMobileControls();
       return true;
     }
+    if (code === "CYBERTRUCK") {
+      state.config.specialCar = "cybertruck";
+      setAirStabilizeToggle(false);
+      saveCarBuild();
+      state.codeFeedback = "Unlocked: Tesla Cybertruck · Infinite Durability stainless-steel exoskeleton active (balanced speed). Opening Garage resets to standard F1.";
+      state.codeFeedbackKind = "ok";
+      audio.setEvMode(true);
+      applyPlayerVisuals();
+      if (sim) sim.updateConfigInPlace(state.config);
+      if (state.screen === "hub") {
+        const subEl = uiLayer.querySelector(".hub-sub");
+        if (subEl) {
+          const circuit = getCircuitData(state.circuitId);
+          subEl.textContent = `${circuit.meta.name} (${circuit.meta.country}) · ${CYBERTRUCK_SPEC.name} #${CYBERTRUCK_SPEC.driverCode}`;
+        }
+        const markEl = uiLayer.querySelector(".hub-f1-mark");
+        if (markEl) markEl.textContent = "EV-F1";
+        showHub();
+      }
+      renderMobileControls();
+      return true;
+    }
     state.codeFeedback = `Unknown code "${code}".`;
     state.codeFeedbackKind = "err";
     return false;
@@ -8526,6 +8965,7 @@ const app = (() => {
     modal.id = "settings-modal-backdrop";
 
     const isTesla = isTeslaRoadsterActive(state.config);
+    const isCyber = isCybertruckActive(state.config);
     let bodyHtml = "";
     if (state.settingsTab === "keybinds") {
       const mMode = state.settings.mobile.mode;
@@ -8733,14 +9173,14 @@ const app = (() => {
               <div class="setting-label">Codes</div>
               <div class="setting-sub">Enter special vehicle &amp; paddock codes below. Opening Customize resets special vehicles back to your standard F1 car.</div>
             </div>
-            ${isTesla ? `<span class="timing-badge font-disp" style="background:#F8FAFC;color:#0F172A">TESLA MODEL Y ACTIVE</span>` : ""}
+            ${isCyber ? `<span class="timing-badge font-disp" style="background:#CBD5E1;color:#0F172A">TESLA CYBERTRUCK ACTIVE</span>` : isTesla ? `<span class="timing-badge font-disp" style="background:#F8FAFC;color:#0F172A">TESLA MODEL Y ACTIVE</span>` : ""}
           </div>
           <div class="code-row">
             <input type="text" class="code-input" id="input-promo-code" placeholder="Enter code" maxlength="24" autocomplete="off">
             <button class="btn-primary" id="btn-redeem-code">Redeem Code</button>
           </div>
           <div class="code-feedback ${state.codeFeedbackKind}" id="code-feedback">
-            ${state.codeFeedback || (isTesla ? "White Tesla Model Y (SpaceX) is currently active on track & showroom." : "Enter a code and click Redeem Code.")}
+            ${state.codeFeedback || (isCyber ? "Tesla Cybertruck (Infinite Durability) is currently active on track & showroom." : isTesla ? "White Tesla Model Y (SpaceX) is currently active on track & showroom." : "Enter a code and click Redeem Code.")}
           </div>
         </div>`;
     }
@@ -8945,9 +9385,12 @@ const app = (() => {
 
   function buildDriverMatchEntry(s = null, statusOverride = null) {
     const isTesla = isTeslaRoadsterActive(state.config);
-    const livery = isTesla
-      ? TESLA_ROADSTER_SPEC
-      : (F1_LIVERIES.find((l) => l.id === state.config.liveryId) || F1_LIVERIES[0]);
+    const isCyber = isCybertruckActive(state.config);
+    const livery = isCyber
+      ? CYBERTRUCK_SPEC
+      : isTesla
+        ? TESLA_ROADSTER_SPEC
+        : (F1_LIVERIES.find((l) => l.id === state.config.liveryId) || F1_LIVERIES[0]);
     const cleanName = sanitizeText(state.settings.driverName, "Driver 1", 28);
     const shortCode = (cleanName.replace(/[^A-Za-z0-9]/g, "").slice(0, 3) || livery.driverCode || "DRV").toUpperCase();
     const resolvedStatus = statusOverride || (s
@@ -8957,15 +9400,20 @@ const app = (() => {
       driverId: localDriverId,
       driverName: cleanName,
       driverCode: shortCode,
-      teamColor: isTesla ? "#E2E8F0" : livery.primaryColor,
-      carLabel: isTesla ? "Tesla Model Y (SpaceX)" : `${livery.teamName} F1`,
+      teamColor: isCyber ? "#94A3B8" : isTesla ? "#E2E8F0" : livery.primaryColor,
+      carLabel: isCyber ? "Tesla Cybertruck" : isTesla ? "Tesla Model Y (SpaceX)" : `${livery.teamName} F1`,
       isHost: Boolean(activeMatch && Array.isArray(activeMatch.participants) && activeMatch.participants.some((p) => p.driverId === localDriverId && p.isHost)),
       lap: s ? s.lap : 1,
       position: s ? (s.finishPosition ?? s.position ?? 1) : 1,
-      progress: s ? Number((s.lap - 1 + (s.trackProgress ?? 0)).toFixed(3)) : 0,
+      progress: s ? Number((s.totalProgress ?? (s.lap - 1 + (s.trackT ?? 0))).toFixed(3)) : 0,
       trackT: s ? Number((s.trackT ?? 0).toFixed(4)) : 0,
       bestLapMs: s?.bestLapMs || null,
       status: resolvedStatus,
+      x: s && sim ? Number(sim.pos.x.toFixed(3)) : null,
+      y: s && sim ? Number(sim.pos.y.toFixed(3)) : null,
+      z: s && sim ? Number(sim.pos.z.toFixed(3)) : null,
+      yaw: s && sim ? Number(sim.yaw.toFixed(4)) : null,
+      speed: s && sim ? Number(sim.speed.toFixed(2)) : null,
       health: s
         ? {
             leftWing: s.leftWingPercent ?? 100,
@@ -8984,15 +9432,57 @@ const app = (() => {
     matchUnsub = null;
   }
 
+  async function enterActiveMatchRace() {
+    if (!activeMatch || matchLaunching) return;
+    matchLaunching = true;
+    matchBusy = true;
+    if (state.screen === "hub" && !state.settingsOpen && !driverModalOpen) showHub();
+    try {
+      const { data, error } = await launchApexMatch(activeMatch.id, buildDriverMatchEntry(null, "racing"));
+      if (error) {
+        matchStatusMsg = error.message || "Failed to launch online match.";
+        matchStatusKind = "err";
+        matchBusy = false;
+        matchLaunching = false;
+        if (state.screen === "hub") showHub();
+        return;
+      }
+      if (data) activeMatch = data;
+      if (activeMatch.circuit_id && CIRCUIT_METAS[activeMatch.circuit_id]) {
+        state.circuitId = activeMatch.circuit_id;
+      }
+      state.config.practiceMode = false;
+      state.config.sessionMode = "race";
+      if (Number(activeMatch.total_laps) >= 1) {
+        state.config.totalLaps = Number(activeMatch.total_laps);
+      }
+      matchBusy = false;
+      matchLaunching = false;
+      state.playModalOpen = false;
+      startSession();
+    } catch (err) {
+      matchStatusMsg = err?.message || "Failed to start online match.";
+      matchStatusKind = "err";
+      matchBusy = false;
+      matchLaunching = false;
+      if (state.screen === "hub") showHub();
+    }
+  }
+
   function attachActiveMatch(matchRow) {
     clearActiveMatchSubscription();
     activeMatch = matchRow || null;
     if (!activeMatch?.id) return;
     matchUnsub = subscribeToApexMatch(activeMatch.id, (updated) => {
       if (!updated || !activeMatch || updated.id !== activeMatch.id) return;
+      const prevStatus = activeMatch.status;
       activeMatch = updated;
       const idx = matchFeed.findIndex((m) => m.id === updated.id);
       if (idx >= 0) matchFeed[idx] = updated;
+      if (prevStatus === "lobby" && updated.status === "running" && state.screen === "hub" && !matchLaunching) {
+        enterActiveMatchRace();
+        return;
+      }
       if (state.screen === "hub" && !state.settingsOpen && !driverModalOpen) showHub();
     });
   }
@@ -9004,7 +9494,7 @@ const app = (() => {
   async function refreshMatchesList() {
     if (!isSupabaseConfigured()) {
       matchFeed = [];
-      matchStatusMsg = "Supabase URL & Anon Key are not configured yet (set VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY).";
+      matchStatusMsg = "Online service is currently unavailable.";
       matchStatusKind = "info";
       renderMatchesOverlay();
       return;
@@ -9014,7 +9504,7 @@ const app = (() => {
     try {
       const { data, error } = await listApexMatches(30);
       if (error) {
-        matchStatusMsg = error.message || "Unable to query apex_matches.";
+        matchStatusMsg = error.message || "Unable to load online matches.";
         matchStatusKind = "err";
       } else {
         matchFeed = Array.isArray(data) ? data : [];
@@ -9023,12 +9513,12 @@ const app = (() => {
           if (fresh) activeMatch = fresh;
         }
         if (!matchStatusMsg || matchStatusKind === "err") {
-          matchStatusMsg = `Loaded ${matchFeed.length} online match${matchFeed.length === 1 ? "" : "es"} from public.apex_matches.`;
+          matchStatusMsg = `Loaded ${matchFeed.length} online match${matchFeed.length === 1 ? "" : "es"}.`;
           matchStatusKind = "ok";
         }
       }
     } catch (err) {
-      matchStatusMsg = err?.message || "Failed to connect to Supabase.";
+      matchStatusMsg = err?.message || "Failed to reach online server.";
       matchStatusKind = "err";
     } finally {
       matchBusy = false;
@@ -9159,7 +9649,8 @@ const app = (() => {
     const lapsDone = Math.max(0, Number(s.lap) || 0);
     const lapBest = Number.isFinite(Number(s.bestLapMs)) && Number(s.bestLapMs) > 0 ? Math.round(Number(s.bestLapMs)) : null;
     const isTesla = isTeslaRoadsterActive(state.config);
-    const livery = isTesla ? TESLA_ROADSTER_SPEC : (F1_LIVERIES.find((l) => l.id === state.config.liveryId) || F1_LIVERIES[0]);
+    const isCyber = isCybertruckActive(state.config);
+    const livery = isCyber ? CYBERTRUCK_SPEC : isTesla ? TESLA_ROADSTER_SPEC : (F1_LIVERIES.find((l) => l.id === state.config.liveryId) || F1_LIVERIES[0]);
     const circuit = getCircuitData(state.circuitId);
 
     const raceEntry = {
@@ -9169,7 +9660,7 @@ const app = (() => {
       position: pos,
       laps: lapsDone,
       bestLapMs: lapBest,
-      carLabel: isTesla ? "Tesla Model Y (SpaceX)" : `${livery.teamName} F1`,
+      carLabel: isCyber ? "Tesla Cybertruck" : isTesla ? "Tesla Model Y (SpaceX)" : `${livery.teamName} F1`,
       wipedOut,
       at: new Date().toISOString()
     };
@@ -9226,13 +9717,16 @@ const app = (() => {
     const finishedCount = Math.max(0, stats.racesStarted - stats.dnfs);
 
     const isTesla = isTeslaRoadsterActive(state.config);
-    const livery = isTesla ? TESLA_ROADSTER_SPEC : (F1_LIVERIES.find((l) => l.id === state.config.liveryId) || F1_LIVERIES[0]);
+    const isCyber = isCybertruckActive(state.config);
+    const livery = isCyber ? CYBERTRUCK_SPEC : isTesla ? TESLA_ROADSTER_SPEC : (F1_LIVERIES.find((l) => l.id === state.config.liveryId) || F1_LIVERIES[0]);
     const engSpec = ENGINE_SPECS[state.config.engineId] || ENGINE_SPECS["balanced-hybrid"];
     const aeroSpec = AERO_SPECS[state.config.aeroId] || AERO_SPECS.balanced;
     const compSpec = COMPOUND_META[state.config.compound] || COMPOUND_META.soft;
-    const buildSummary = isTesla
-      ? `Tesla Model Y (SpaceX) · ${compSpec.name} · ${state.config.gearbox === "manual" ? "Manual" : "Auto"}`
-      : `${livery.teamName} · ${engSpec.name} · ${aeroSpec.name} · ${compSpec.name}`;
+    const buildSummary = isCyber
+      ? `Tesla Cybertruck (∞ Durability) · ${compSpec.name} · ${state.config.gearbox === "manual" ? "Manual" : "Auto"}`
+      : isTesla
+        ? `Tesla Model Y (SpaceX) · ${compSpec.name} · ${state.config.gearbox === "manual" ? "Manual" : "Auto"}`
+        : `${livery.teamName} · ${engSpec.name} · ${aeroSpec.name} · ${compSpec.name}`;
 
     const statusBadge = signedIn
       ? `<span class="device-pill" style="border-color:rgba(34,197,94,0.45);color:#86EFAC;background:rgba(34,197,94,0.12)">@${escapeHtml(driverUser.username || stats.username)} · Cloud Synced</span>`
@@ -9247,7 +9741,7 @@ const app = (() => {
         <div class="setting-row" style="margin-top:12px">
           <div>
             <div class="setting-label">@${escapeHtml(driverUser.username || stats.username)}</div>
-            <div class="setting-sub">Signed in · Stats &amp; current car build synced to <span class="font-mono">public.apex_drivers</span></div>
+            <div class="setting-sub">Signed in · Stats &amp; current car build synced to your Apex Driver profile</div>
           </div>
           <div class="setting-ctrl">
             ${canImportLocal ? `<button class="btn-secondary" id="btn-drv-import-local" ${driverBusy ? "disabled" : ""}>Sync Local Stats</button>` : ""}
@@ -9851,17 +10345,19 @@ const app = (() => {
       orbit.pitch = 0.24;
     }
     canvasHost.classList.remove("racing");
-    audio.setEvMode(isTeslaRoadsterActive(state.config));
+    audio.setEvMode(isSpecialEvActive(state.config));
     const circuitChanged = builtCircuitId !== state.circuitId;
     buildSceneForCircuit(state.circuitId);
     if (!wasHub || !previewDrive.active || circuitChanged) placeCarForShowroom();
 
     const circuit = getCircuitData(state.circuitId);
     const isTesla = isTeslaRoadsterActive(state.config);
-    const livery = isTesla ? TESLA_ROADSTER_SPEC : (F1_LIVERIES.find((l) => l.id === state.config.liveryId) || F1_LIVERIES[0]);
+    const isCyber = isCybertruckActive(state.config);
+    const isSpecialEv = isTesla || isCyber;
+    const livery = isCyber ? CYBERTRUCK_SPEC : isTesla ? TESLA_ROADSTER_SPEC : (F1_LIVERIES.find((l) => l.id === state.config.liveryId) || F1_LIVERIES[0]);
     const stats = computeCarStats(state.config);
     const comp = COMPOUND_META[state.config.compound] || COMPOUND_META.soft;
-    const teamLabel = isTesla ? TESLA_ROADSTER_SPEC.name : livery.teamName;
+    const teamLabel = isSpecialEv ? livery.name : livery.teamName;
 
     const kb = state.settings.keybinds;
     const airSpecHtml = isTesla
@@ -9878,7 +10374,7 @@ const app = (() => {
         <div class="hub-top">
           <div class="hub-brand">
             <div class="hub-title-row">
-              <span class="hub-f1-mark font-disp">${isTesla ? "EV-F1" : "F1 SIM"}</span>
+              <span class="hub-f1-mark font-disp">${isSpecialEv ? "EV-F1" : "F1 SIM"}</span>
               <h1 class="hub-title font-disp">APEX FORMULA</h1>
             </div>
             <p class="hub-sub">${circuit.meta.name} (${circuit.meta.country}) · ${teamLabel} #${livery.driverCode}</p>
@@ -9895,7 +10391,7 @@ const app = (() => {
             <span class="hub-spec-item"><span class="hub-spec-label">Power</span><strong class="tabular">${stats.powerHp} HP</strong></span>
             <span class="hub-spec-item"><span class="hub-spec-label">Top Speed</span><strong class="tabular">${stats.drsTopSpeedKmh} km/h</strong></span>
             <span class="hub-spec-item"><span class="hub-spec-label">Cornering</span><strong class="tabular">${stats.maxCornerG} G</strong></span>
-            <span class="hub-spec-item"><span class="hub-spec-label">Durability</span><strong class="tabular">${stats.durabilityPct}%</strong></span>
+            <span class="hub-spec-item"><span class="hub-spec-label">Durability</span><strong class="tabular" style="${stats.infiniteDurability ? "color:#38BDF8" : ""}">${stats.infiniteDurability ? "∞ INF" : `${stats.durabilityPct}%`}</strong></span>
             <span class="hub-spec-item"><span class="hub-spec-label">Tyres</span><strong style="color:${comp.color}">${comp.name}</strong></span>
             ${airSpecHtml}
             <span class="hub-spec-item"><span class="hub-spec-label">Circuit</span><strong>${circuit.meta.name}</strong></span>
@@ -9911,7 +10407,7 @@ const app = (() => {
             <button class="hub-card-btn" id="btn-customize">
               <div>
                 <div class="hub-card-title font-disp">GARAGE</div>
-                <div class="hub-card-desc">${isTesla ? "Resets Tesla Model Y to F1 chassis" : "Equip wings, aero, PU & livery"}</div>
+                <div class="hub-card-desc">${isCyber ? "Resets Cybertruck to F1 chassis" : isTesla ? "Resets Tesla Model Y to F1 chassis" : "Equip wings, aero, PU & livery"}</div>
               </div>
               <span class="font-disp" style="font-size:18px">⚙</span>
             </button>
@@ -9977,8 +10473,8 @@ const app = (() => {
     const configured = isSupabaseConfigured();
     const currentCircuit = getCircuitData(state.circuitId);
     const connBadge = configured
-      ? `<span class="device-pill" style="border-color:rgba(34,197,94,0.45);color:#86EFAC;background:rgba(34,197,94,0.12)">Supabase Live</span>`
-      : `<span class="device-pill" style="border-color:rgba(245,158,11,0.45);color:#FCD34D;background:rgba(245,158,11,0.12)">Supabase Keys Not Set</span>`;
+      ? `<span class="device-pill" style="border-color:rgba(34,197,94,0.45);color:#86EFAC;background:rgba(34,197,94,0.12)">Online Live</span>`
+      : `<span class="device-pill" style="border-color:rgba(245,158,11,0.45);color:#FCD34D;background:rgba(245,158,11,0.12)">Online Offline</span>`;
 
     const draftLaps = Math.max(1, Math.min(50, Math.round(Number(state.onlineLaps) || 5)));
     const draftMaxP = parseOnlineMaxPlayers(state.onlineMaxPlayersInput);
@@ -10035,6 +10531,15 @@ const app = (() => {
           }).join("")
         : `<tr><td colspan="5" style="color:#9CA3AF">No drivers joined yet.</td></tr>`;
 
+      const isSelfHost = parts.some((p) => p.driverId === localDriverId && p.isHost) || !parts.some((p) => p.isHost);
+      const canLaunchBtn = m.status === "running" || (m.status === "lobby" && isSelfHost);
+      const launchLabel = m.status === "running" ? "Enter Online Grid ▶" : isSelfHost ? "Launch Online Race ▶" : "Waiting for Host...";
+      const defaultLobbyMsg = m.status === "running"
+        ? `Race active in room ${m.room_code} — click Enter Online Grid ▶ to join on track.`
+        : isSelfHost
+          ? (isPriv ? `Private room — share code ${m.room_code} to invite drivers, then press Launch Online Race ▶.` : "Room created — share your room code and press Launch Online Race ▶.")
+          : `Connected to room ${m.room_code} — waiting for host to launch the race (you will auto-enter the grid).`;
+
       return `
         ${onlineStepperHtml}
         <div class="settings-stack">
@@ -10051,7 +10556,7 @@ const app = (() => {
             <div class="setting-ctrl">
               <button class="btn-secondary" id="btn-match-refresh" ${matchBusy ? "disabled" : ""}>Refresh</button>
               <button class="btn-secondary" id="btn-match-leave">Leave Room</button>
-              <button class="btn-primary" id="btn-match-launch" ${matchBusy ? "disabled" : ""}>${m.status === "running" ? "Enter Online Grid ▶" : "Launch Online Race ▶"}</button>
+              <button class="btn-primary" id="btn-match-launch" ${matchBusy || !canLaunchBtn ? "disabled" : ""}>${launchLabel}</button>
             </div>
           </div>
           <div style="overflow-x:auto;max-height:240px;overflow-y:auto">
@@ -10060,7 +10565,7 @@ const app = (() => {
               <tbody>${rowsHtml}</tbody>
             </table>
           </div>
-          <div class="code-feedback ${matchStatusKind}">${escapeHtml(matchStatusMsg || (isPriv ? `Private room — share code ${m.room_code} to invite drivers, then press Launch Online Race ▶.` : "Room created — share your room code and press Launch Online Race ▶."))}</div>
+          <div class="code-feedback ${matchStatusKind}">${escapeHtml(matchStatusMsg || defaultLobbyMsg)}</div>
         </div>`;
     }
 
@@ -10260,7 +10765,7 @@ const app = (() => {
             </td>
           </tr>`;
         }).join("")
-      : `<tr><td colspan="8" style="color:#9CA3AF">${configured ? "No public online matches right now. Switch to Create Match or join a private room by code below!" : "Supabase keys aren't filled in yet — add VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY in Settings → Secrets."}</td></tr>`;
+      : `<tr><td colspan="8" style="color:#9CA3AF">${configured ? "No public online matches right now. Switch to Create Match or join a private room by code below!" : "Online match service is currently offline."}</td></tr>`;
 
     const inspectHtml = inspected ? (() => {
       const res = Array.isArray(inspected.results) ? inspected.results : [];
@@ -10314,7 +10819,7 @@ const app = (() => {
             <button class="btn-primary" id="btn-match-join" ${!configured || matchBusy ? "disabled" : ""}>Join</button>
           </div>
         </div>
-        <div class="code-feedback ${matchStatusKind}">${escapeHtml(matchStatusMsg || (configured ? "Pick a public room under Online Matches or enter any room code above." : "Set VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY in Settings → Secrets to go live with online races."))}</div>
+        <div class="code-feedback ${matchStatusKind}">${escapeHtml(matchStatusMsg || (configured ? "Pick a public room under Online Matches or enter any room code above." : "Online match service is currently offline."))}</div>
       </div>`;
   }
 
@@ -10767,39 +11272,8 @@ const app = (() => {
           }
           refreshMatchesList();
         });
-        document.getElementById("btn-match-launch").addEventListener("click", async () => {
-          if (!activeMatch) return;
-          matchBusy = true;
-          showHub();
-          try {
-            if (isSupabaseConfigured()) {
-              const { data, error } = await launchApexMatch(activeMatch.id, buildDriverMatchEntry(null, "racing"));
-              if (error) {
-                matchStatusMsg = error.message || "Failed to launch online match.";
-                matchStatusKind = "err";
-                matchBusy = false;
-                showHub();
-                return;
-              }
-              if (data) activeMatch = data;
-            }
-            if (activeMatch.circuit_id && CIRCUIT_METAS[activeMatch.circuit_id]) {
-              state.circuitId = activeMatch.circuit_id;
-            }
-            state.config.practiceMode = false;
-            state.config.sessionMode = "race";
-            if (Number(activeMatch.total_laps) >= 1) {
-              state.config.totalLaps = Number(activeMatch.total_laps);
-            }
-            matchBusy = false;
-            state.playModalOpen = false;
-            startSession();
-          } catch (err) {
-            matchStatusMsg = err?.message || "Failed to start online match.";
-            matchStatusKind = "err";
-            matchBusy = false;
-            showHub();
-          }
+        document.getElementById("btn-match-launch").addEventListener("click", () => {
+          enterActiveMatchRace();
         });
       } else {
         uiLayer.querySelectorAll("[data-online-sub]").forEach((el) => {
@@ -11084,16 +11558,14 @@ const app = (() => {
   }
   function startDynoPull(useShim = false) {
     if (dynoMini.pulling) return;
-    if (useShim) {
-      if (shopState.coins < DYNO_SHIM_COST) {
-        setGarageFeedbackUi(`Need ${DYNO_SHIM_COST} Coins for Precision Shim Pull.`);
-        return;
-      }
-      shopState.coins -= DYNO_SHIM_COST;
-      saveShopState();
-      const pill = document.getElementById("btn-garage-shop");
-      if (pill) pill.innerHTML = `<span class="coin-dot"></span>${shopState.coins.toLocaleString()} COINS · SHOP`;
+    const pullCost = useShim ? DYNO_SHIM_COST : DYNO_PULL_COST;
+    if (shopState.coins < pullCost) {
+      setGarageFeedbackUi(`Need ${pullCost} Coins for ${useShim ? "Precision Shim Pull" : "Dyno Pull"}.`);
+      return;
     }
+    shopState.coins -= pullCost;
+    saveShopState();
+    setGarageFeedbackUi("");
     dynoMini.pulling = true;
     dynoMini.shimActive = useShim;
     dynoMini.pos = Math.random() < 0.5 ? 12 : 88;
@@ -11181,7 +11653,11 @@ const app = (() => {
     orbit.pitch = 0.21;
     orbit.dist = 6.2;
     canvasHost.classList.remove("racing");
-    buildSceneForCircuit(state.circuitId);
+    if (!playerCar) {
+      const livery = F1_LIVERIES.find((l) => l.id === state.config.liveryId) || F1_LIVERIES[0];
+      playerCar = spawnCarInstance(sharedGeos, livery, state.config.compound, getVisualSpecs(), textures);
+      scene.add(playerCar.root);
+    }
     ensureGarageScene();
     applyPlayerVisuals();
     placeCarForShowroom();
@@ -11413,7 +11889,7 @@ const app = (() => {
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
               ${dynoMini.pulling
                 ? `<button class="btn-primary" id="btn-dyno-lock" style="padding:6px 14px;font-size:11.5px;background:#16A34A;flex:1">🎯 LOCK TOLERANCE NOW (SPACE)</button>`
-                : `<button class="btn-primary" id="btn-dyno-start" style="padding:5px 12px;font-size:11px">▶ Run Dyno Pull (Free)</button>
+                : `<button class="btn-primary" id="btn-dyno-start" style="padding:5px 12px;font-size:11px" ${shopState.coins >= DYNO_PULL_COST ? "" : "disabled"}>▶ Run Dyno Pull · ${DYNO_PULL_COST}c</button>
                    <button class="part-mini-btn overclock" id="btn-dyno-shim" ${shopState.coins >= DYNO_SHIM_COST ? "" : "disabled"}>⚡ Shim Pull · ${DYNO_SHIM_COST}c (Wider Sweet Spot)</button>`}
             </div>
             ${buildDynoCurveSvg(stats)}
@@ -11493,8 +11969,8 @@ const app = (() => {
           <div class="spec-cell"><div class="spec-k">200–0 Stop</div><div class="spec-v tabular">${stats.braking200to0M} m</div><div class="spec-sub">Max ${stats.brakeThermalCeilingC}°C</div></div>
           <div class="spec-cell"><div class="spec-k">Aero Eff (L/D)</div><div class="spec-v tabular">${stats.aeroEfficiency}</div><div class="spec-sub">Venturi + Wings</div></div>
           <div class="spec-cell"><div class="spec-k">Tyre Stint</div><div class="spec-v" style="font-size:12px">${stats.tyreWearLabel}</div><div class="spec-sub">${(COMPOUND_META[state.config.compound] || COMPOUND_META.soft).name}</div></div>
-          <div class="spec-cell"><div class="spec-k">Durability</div><div class="spec-v tabular">${stats.durabilityPct}%</div><div class="spec-sub">Shunt ceiling ${stats.impactLimitKmh} km/h</div></div>
-          <div class="spec-cell"><div class="spec-k">Wing Strength</div><div class="spec-v tabular">${stats.wingStrengthPct}%</div><div class="spec-sub">Synergies: ${stats.activeSynergies.length}</div></div>
+          <div class="spec-cell"><div class="spec-k">Durability</div><div class="spec-v tabular">${stats.infiniteDurability ? "∞ INF" : `${stats.durabilityPct}%`}</div><div class="spec-sub">Shunt ceiling ${stats.infiniteDurability ? "∞" : `${stats.impactLimitKmh} km/h`}</div></div>
+          <div class="spec-cell"><div class="spec-k">Wing Strength</div><div class="spec-v tabular">${stats.infiniteDurability ? "∞ INF" : `${stats.wingStrengthPct}%`}</div><div class="spec-sub">Synergies: ${stats.activeSynergies.length}</div></div>
         </div>
         <div class="stat-bars" style="margin-top:4px;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px 14px">
           ${row("Power Output", stats.ratings.power)}
@@ -11742,8 +12218,8 @@ const app = (() => {
         <span class="garage-kpi-item"><span class="garage-kpi-k">Corner</span><span class="garage-kpi-v tabular">${stats.maxCornerG} G</span></span>
         <span class="garage-kpi-item"><span class="garage-kpi-k">200–0</span><span class="garage-kpi-v tabular">${stats.braking200to0M} m</span></span>
         <span class="garage-kpi-item"><span class="garage-kpi-k">Aero L/D</span><span class="garage-kpi-v tabular">${stats.aeroEfficiency}</span></span>
-        <span class="garage-kpi-item"><span class="garage-kpi-k">Durability</span><span class="garage-kpi-v tabular">${stats.durabilityPct}%</span></span>
-        <span class="garage-kpi-item"><span class="garage-kpi-k">Wing</span><span class="garage-kpi-v tabular">${stats.wingStrengthPct}%</span></span>
+        <span class="garage-kpi-item"><span class="garage-kpi-k">Durability</span><span class="garage-kpi-v tabular">${stats.infiniteDurability ? "∞" : `${stats.durabilityPct}%`}</span></span>
+        <span class="garage-kpi-item"><span class="garage-kpi-k">Wing</span><span class="garage-kpi-v tabular">${stats.infiniteDurability ? "∞" : `${stats.wingStrengthPct}%`}</span></span>
         <span class="garage-kpi-item"><span class="garage-kpi-k">Synergies</span><span class="garage-kpi-v" style="color:${synCount > 0 ? "#E9D5FF" : "#9CA3AF"}">${synCount}</span></span>
         <span class="garage-kpi-item"><span class="garage-kpi-k">Tyre</span><span class="garage-kpi-v" style="color:${comp.color}">${comp.letter}</span></span>
       </div>`;
@@ -11782,7 +12258,7 @@ const app = (() => {
     sim.onAirJet = () => audio.airJetBurst();
     audio.init();
     audio.setVolume(state.settings.volume);
-    audio.setEvMode(isTeslaRoadsterActive(state.config));
+    audio.setEvMode(isSpecialEvActive(state.config));
     audio.setMuted(state.muted);
 
     const defaultAiSpecs = getVisualSpecs(DEFAULT_CONFIG);
@@ -11794,11 +12270,17 @@ const app = (() => {
 
     state.screen = "race";
     showRaceHud();
+    if (activeMatch?.id && isSupabaseConfigured()) {
+      syncApexMatchDriver(activeMatch.id, buildDriverMatchEntry(sim.snapshot(), "racing")).then((res) => {
+        if (res?.data && activeMatch && activeMatch.id === res.data.id) activeMatch = res.data;
+      }).catch(() => {});
+    }
   }
 
   // ---- F1 Broadcast Race HUD ----
   function showRaceHud() {
     const circuit = getCircuitData(state.circuitId);
+    const isSpecialHud = isSpecialEvActive(state.config);
     const isTeslaHud = isTeslaRoadsterActive(state.config);
     uiLayer.innerHTML = `
       <div class="hud-layer" id="hud-layer">
@@ -11806,7 +12288,7 @@ const app = (() => {
           <div class="hud-panel timing-tower">
             <div class="timing-head">
               <div>
-                <div class="timing-badge font-disp" style="${state.config.practiceMode ? "background:#0284C7" : ""}">${isTeslaHud ? "EV-F1 LIVE" : state.config.practiceMode ? "PRACTICE" : (state.cpuFormat === "blitz" || state.config.totalLaps === 1) && state.config.sessionMode === "race" ? "BLITZ 1L" : state.config.sessionMode === "timetrial" ? "TIME TRIAL" : "F1 LIVE"}</div>
+                <div class="timing-badge font-disp" style="${state.config.practiceMode ? "background:#0284C7" : ""}">${isSpecialHud ? "EV-F1 LIVE" : state.config.practiceMode ? "PRACTICE" : (state.cpuFormat === "blitz" || state.config.totalLaps === 1) && state.config.sessionMode === "race" ? "BLITZ 1L" : state.config.sessionMode === "timetrial" ? "TIME TRIAL" : "F1 LIVE"}</div>
                 <div style="margin-top:2px"><span class="timing-pos tabular font-disp" id="hud-pos">P1</span><span class="timing-total" id="hud-total">/8</span></div>
               </div>
               <div class="timing-lap">
@@ -12048,8 +12530,11 @@ const app = (() => {
     if (!el) return;
     const kb = state.settings.keybinds;
     const isTesla = isTeslaRoadsterActive(state.config);
+    const isCyber = isCybertruckActive(state.config);
     if (isTesla) {
       el.innerHTML = `<span><span class="kbd">${formatKeyCode(kb.airBoost)}</span> Air Up</span><span><span class="kbd">${formatKeyCode(kb.throttle)}/${formatKeyCode(kb.brake)}</span> Gas/Flip</span><span><span class="kbd">${formatKeyCode(kb.steerLeft)}/${formatKeyCode(kb.steerRight)}</span> Turn</span><span><span class="kbd">${formatKeyCode(kb.airStabilize)}</span> Stabilize</span><span><span class="kbd">${formatKeyCode(kb.ers)}</span> Surge</span><span><span class="kbd">${formatKeyCode(kb.drift)}</span> Drift</span><span><span class="kbd">${formatKeyCode(kb.camera)}</span> Cam</span>`;
+    } else if (isCyber) {
+      el.innerHTML = `<span><span class="kbd">${formatKeyCode(kb.throttle)}/${formatKeyCode(kb.brake)}</span> Gas/Brk</span><span><span class="kbd">${formatKeyCode(kb.steerLeft)}/${formatKeyCode(kb.steerRight)}</span> Turn</span><span><span class="kbd">${formatKeyCode(kb.ers)}</span> Boost</span><span><span class="kbd">${formatKeyCode(kb.drift)}</span> Drift</span><span><span class="kbd">${formatKeyCode(kb.shiftDown)}/${formatKeyCode(kb.shiftUp)}</span> Gear</span><span><span class="kbd">${formatKeyCode(kb.camera)}</span> Cam</span>`;
     } else {
       el.innerHTML = `<span><span class="kbd">${formatKeyCode(kb.throttle)}/${formatKeyCode(kb.brake)}</span> Gas/Brk</span><span><span class="kbd">${formatKeyCode(kb.steerLeft)}/${formatKeyCode(kb.steerRight)}</span> Turn</span><span><span class="kbd">${formatKeyCode(kb.ers)}</span> Boost</span><span><span class="kbd">${formatKeyCode(kb.drift)}</span> Drift</span><span><span class="kbd">${formatKeyCode(kb.drs)}</span> DRS</span><span><span class="kbd">${formatKeyCode(kb.shiftDown)}/${formatKeyCode(kb.shiftUp)}</span> Gear</span><span><span class="kbd">${formatKeyCode(kb.camera)}</span> Cam</span>`;
     }
@@ -12106,7 +12591,7 @@ const app = (() => {
           <span class="timing-bar" style="background:${r.teamColor}"></span>
           <span>${r.driverCode}${r.wipedOut ? ' <span class="dnf-pill">DNF</span>' : ""}</span>
           <span class="timing-comp" style="background:${cObj.color}">${cObj.letter}</span>
-          <span class="tabular font-mono">${r.position === 1 ? "LDR" : "+" + r.gapSeconds.toFixed(1)}</span>
+          <span class="tabular font-mono">${r.wipedOut ? "DNF" : r.position === 1 ? "LDR" : "+" + r.gapSeconds.toFixed(1)}</span>
         </div>`;
       }).join("");
     }
@@ -12155,13 +12640,14 @@ const app = (() => {
       }
     }
 
+    const isInfHud = Boolean(sim?.infiniteDurability);
     const setPartBar = (barId, pctId, val) => {
       const el = document.getElementById(barId);
       if (el) {
-        el.style.width = val + "%";
-        el.style.background = val > 65 ? "#22C55E" : val > 30 ? "#F59E0B" : val > 0 ? "#EF4444" : "#52525B";
+        el.style.width = (isInfHud ? 100 : val) + "%";
+        el.style.background = isInfHud ? "#38BDF8" : val > 65 ? "#22C55E" : val > 30 ? "#F59E0B" : val > 0 ? "#EF4444" : "#52525B";
       }
-      set(pctId, val + "%");
+      set(pctId, isInfHud ? "∞" : val + "%");
     };
     setPartBar("hud-hp-lw", "hud-hp-lw-pct", s.leftWingPercent);
     setPartBar("hud-hp-rw", "hud-hp-rw-pct", s.rightWingPercent);
@@ -12350,7 +12836,7 @@ const app = (() => {
           `<tr style="${r.isPlayer ? "color:#FFF;font-weight:700;background:rgba(255,255,255,0.06)" : ""}">
             <td class="tabular">${r.position}</td>
             <td><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${r.teamColor};margin-right:6px"></span>${escapeHtml(r.driverCode)}${r.archetype ? `<span style="font-size:10px;color:#9CA3AF;font-weight:400;margin-left:6px">${escapeHtml(r.archetype)}</span>` : ""}</td>
-            <td class="tabular font-mono">${r.position === 1 ? "LEADER" : "+" + r.gapSeconds.toFixed(1) + "s"}</td>
+            <td class="tabular font-mono">${r.wipedOut ? "DNF" : r.position === 1 ? "LEADER" : "+" + r.gapSeconds.toFixed(1) + "s"}</td>
             <td class="tabular font-mono">${formatMs(r.bestLapMs)}</td>
             <td>${r.wipedOut ? '<span class="dnf-pill">DNF</span>' : "Classified"}</td>
           </tr>`).join("")}</tbody>
@@ -12456,8 +12942,9 @@ const app = (() => {
 
     if (!sim || !playerCar) return;
     const isCockpit = state.camMode === "cockpit";
-    playerCar.helmetGroup.visible = !playerCar.isTesla && !isCockpit;
+    playerCar.helmetGroup.visible = !playerCar.isTesla && !playerCar.isCybertruck && !isCockpit;
     if (playerCar.teslaGlassMesh) playerCar.teslaGlassMesh.visible = !playerCar.isTesla || !isCockpit;
+    if (playerCar.cyberGlassMesh) playerCar.cyberGlassMesh.visible = !playerCar.isCybertruck || !isCockpit;
 
     const yaw = state.camMode === "chase" ? sim.headingVelYaw : sim.yaw;
     _camFwd.set(-Math.sin(yaw), 0, -Math.cos(yaw));
@@ -12487,22 +12974,22 @@ const app = (() => {
       const tcamFov = 64 + portraitFovPad;
       if (Math.abs(camera.fov - tcamFov) > 0.1) { camera.fov = tcamFov; camera.updateProjectionMatrix(); }
       desiredCamPos.copy(sim.pos).addScaledVector(_camFwd, -0.38);
-      desiredCamPos.y += (playerCar.isTesla ? 1.62 : 1.24) + playerCar.rideOffset + sy * 0.6;
+      desiredCamPos.y += (playerCar.isCybertruck ? 1.82 : playerCar.isTesla ? 1.62 : 1.24) + playerCar.rideOffset + sy * 0.6;
       desiredCamPos.x += sx * 0.6;
       camera.position.copy(desiredCamPos);
       camTarget.copy(sim.pos).addScaledVector(_camFwd, 24);
-      camTarget.y += playerCar.isTesla ? 1.05 : 0.68;
+      camTarget.y += playerCar.isCybertruck ? 1.18 : playerCar.isTesla ? 1.05 : 0.68;
       camera.lookAt(camTarget);
     } else {
-      // Halo / Model Y Driver POV
+      // Halo / Model Y / Cybertruck Driver POV
       const cockFov = 68 + portraitFovPad;
       if (Math.abs(camera.fov - cockFov) > 0.1) { camera.fov = cockFov; camera.updateProjectionMatrix(); }
-      desiredCamPos.copy(sim.pos).addScaledVector(_camFwd, playerCar.isTesla ? -0.15 : -0.02);
-      desiredCamPos.y += (playerCar.isTesla ? 1.12 : 0.72) + playerCar.rideOffset + sy * 0.5;
+      desiredCamPos.copy(sim.pos).addScaledVector(_camFwd, playerCar.isCybertruck ? -0.10 : playerCar.isTesla ? -0.15 : -0.02);
+      desiredCamPos.y += (playerCar.isCybertruck ? 1.28 : playerCar.isTesla ? 1.12 : 0.72) + playerCar.rideOffset + sy * 0.5;
       desiredCamPos.x += sx * 0.5;
       camera.position.copy(desiredCamPos);
       camTarget.copy(sim.pos).addScaledVector(_camFwd, 24);
-      camTarget.y += playerCar.isTesla ? 0.92 : 0.54;
+      camTarget.y += playerCar.isCybertruck ? 1.04 : playerCar.isTesla ? 0.92 : 0.54;
       camera.lookAt(camTarget);
     }
   }
@@ -12516,11 +13003,14 @@ const app = (() => {
     }
     const circuit = getCircuitData(state.circuitId);
     const isTesla = isTeslaRoadsterActive(state.config);
+    const isCyber = isCybertruckActive(state.config);
     const sens = THREE.MathUtils.clamp(state.settings.steerSens ?? 1, 0.7, 1.35);
     const targetSteer = THREE.MathUtils.clamp((input.stL - input.stR) * sens, -1, 1);
     const wasAirPre = isTesla && previewDrive.airY > 0.08;
-    previewDrive.steerInput = THREE.MathUtils.lerp(previewDrive.steerInput, targetSteer, 1 - Math.exp((wasAirPre ? -22 : -13) * dt));
-    previewDrive.steerVisual = previewDrive.steerInput * 0.36;
+    const effectiveTargetSteer = (previewDrive.driftActive && !wasAirPre) ? 0 : targetSteer;
+    previewDrive.steerInput = (previewDrive.driftActive && !wasAirPre)
+      ? 0
+      : THREE.MathUtils.lerp(previewDrive.steerInput, effectiveTargetSteer, 1 - Math.exp((wasAirPre ? -22 : -13) * dt));
 
     const boost = input.ers;
     const driftHold = input.drift;
@@ -12528,13 +13018,85 @@ const app = (() => {
 
     if (previewDrive.driftBoostT > 0) {
       previewDrive.driftBoostT = Math.max(0, previewDrive.driftBoostT - dt);
+      if (previewDrive.driftBoostT <= 0) previewDrive.driftBoostTier = 0;
     }
     if (previewDrive.hopTimer > 0) {
       previewDrive.hopTimer = Math.max(0, previewDrive.hopTimer - dt);
-      previewDrive.hopY = Math.sin((1 - previewDrive.hopTimer / 0.22) * Math.PI) * 0.16;
+      previewDrive.hopY = Math.sin((1 - previewDrive.hopTimer / 0.16) * Math.PI) * 0.13;
     } else {
       previewDrive.hopY = 0;
     }
+    if (driftHold && !wasAirPre && !previewDrive.invertedOnBack) {
+      const steerNow = Math.abs(targetSteer) > 0.08 ? targetSteer : previewDrive.steerInput;
+      if (!previewDrive.driftActive && previewDrive.speed > 14 && Math.abs(steerNow) > 0.1) {
+        previewDrive.driftActive = true;
+        previewDrive.driftDir = Math.sign(steerNow);
+        previewDrive.steerInput = 0;
+        previewDrive.driftCharge = 0;
+        previewDrive.driftLevel = 0;
+        previewDrive.hopTimer = 0.16;
+        audio.driftHop();
+      }
+      if (previewDrive.driftActive) {
+        if (previewDrive.speed < 10) {
+          previewDrive.driftActive = false;
+          previewDrive.driftDir = 0;
+          previewDrive.driftCharge = 0;
+          previewDrive.driftLevel = 0;
+        } else {
+          previewDrive.driftCharge += 0.98 * dt;
+          previewDrive.driftLevel = previewDrive.driftCharge >= 2.0 ? 3 : previewDrive.driftCharge >= 1.2 ? 2 : previewDrive.driftCharge >= 0.55 ? 1 : 0;
+          if (Math.random() < dt * (26 + previewDrive.driftLevel * 14)) {
+            const sparkPalette = [[1.05, 1.05, 1.05], [0.25, 0.95, 1.65], [1.6, 0.78, 0.12], [1.5, 0.28, 1.55]][previewDrive.driftLevel];
+            const fxD = -Math.sin(previewDrive.yaw), fzD = -Math.cos(previewDrive.yaw);
+            const rxD = Math.cos(previewDrive.yaw), rzD = -Math.sin(previewDrive.yaw);
+            const sideSign = Math.random() < 0.5 ? -1 : 1;
+            previewDrive.impacts.push({
+              x: previewDrive.pos.x - fxD * 1.9 + rxD * sideSign * 0.85,
+              y: previewDrive.pos.y + 0.12,
+              z: previewDrive.pos.z - fzD * 1.9 + rzD * sideSign * 0.85,
+              severity: 0.35 + previewDrive.driftLevel * 0.18,
+              kind: "driftSpark",
+              mode: "drift",
+              dx: fxD, dz: fzD,
+              sx: rxD * sideSign, sz: rzD * sideSign,
+              carSpeed: Math.abs(previewDrive.speed),
+              rgb: sparkPalette
+            });
+          }
+        }
+      }
+    } else if (previewDrive.driftActive) {
+      if (previewDrive.driftLevel >= 1 && input.brk < 0.25) {
+        const tier = previewDrive.driftLevel;
+        const durations = [0, 1.05, 1.60, 2.25];
+        const surges = [0, 2.1, 3.5, 5.0];
+        const boostPalette = [[1, 1, 1], [0.25, 0.95, 1.65], [1.6, 0.78, 0.12], [1.5, 0.28, 1.55]][tier];
+        previewDrive.driftBoostTier = tier;
+        previewDrive.driftBoostT = durations[tier];
+        previewDrive.speed = Math.min(95, previewDrive.speed + surges[tier]);
+        const fxD = -Math.sin(previewDrive.yaw), fzD = -Math.cos(previewDrive.yaw);
+        previewDrive.impacts.push({
+          x: previewDrive.pos.x - fxD * 2.35,
+          y: previewDrive.pos.y + 0.26,
+          z: previewDrive.pos.z - fzD * 2.35,
+          severity: 0.7 + tier * 0.14,
+          kind: "driftSpark",
+          mode: "boost",
+          dx: fxD, dz: fzD,
+          carSpeed: Math.abs(previewDrive.speed),
+          rgb: boostPalette
+        });
+        audio.driftBoost(tier);
+      }
+      previewDrive.driftActive = false;
+      previewDrive.driftDir = 0;
+      previewDrive.driftCharge = 0;
+      previewDrive.driftLevel = 0;
+    }
+    previewDrive.steerVisual = previewDrive.driftActive
+      ? THREE.MathUtils.lerp(previewDrive.steerVisual, -previewDrive.driftDir * 0.24, 1 - Math.exp(-14 * dt))
+      : previewDrive.steerInput * 0.36;
 
     if (!isTesla) previewDrive.invertedOnBack = false;
     // SpaceX Cold-Gas Air Fuel, Propulsion & Stabilizer in Hub Preview (Tesla Model Y)
@@ -12639,8 +13201,8 @@ const app = (() => {
 
     const airborne = isTesla && (wasAirPre || previewDrive.airY > 0.08 || firingAirBoost);
     const onBackGrounded = isTesla && previewDrive.invertedOnBack && !airborne;
-    const maxFwd = (boost || previewDrive.driftBoostT > 0) ? (isTesla ? 98 : 80) : (isTesla ? 74 : 62);
-    const accel = (boost || previewDrive.driftBoostT > 0) ? (isTesla ? 38 : 28) : (isTesla ? 24 : 18);
+    const maxFwd = (boost || previewDrive.driftBoostT > 0) ? (isCyber ? 93.5 : isTesla ? 98 : 80) : (isCyber ? 83.33 : isTesla ? 74 : 62);
+    const accel = (boost || previewDrive.driftBoostT > 0) ? (isCyber ? 44 : isTesla ? 38 : 28) : (isCyber ? 22 : isTesla ? 24 : 18);
     if (onBackGrounded) {
       previewDrive.speed *= Math.exp(-2.8 * dt);
       if (Math.abs(previewDrive.speed) < 0.08) previewDrive.speed = 0;
@@ -12659,13 +13221,22 @@ const app = (() => {
 
     const absSpd = Math.abs(previewDrive.speed);
     const turnDir = previewDrive.speed >= -0.2 ? 1 : -1;
-    const yawRate = airborne
-      ? previewDrive.steerInput * 4.35
-      : onBackGrounded
-        ? previewDrive.steerInput * 0.25
-        : absSpd > 0.35
-          ? previewDrive.steerInput * Math.min(2.35, 0.95 + absSpd * 0.036) * (driftHold ? 1.25 : 1) * turnDir
-          : previewDrive.steerInput * 0.95;
+    let yawRate;
+    if (airborne) {
+      yawRate = previewDrive.steerInput * 4.35;
+      previewDrive.driftSlip = THREE.MathUtils.lerp(previewDrive.driftSlip, 0, 1 - Math.exp(-13 * dt));
+    } else if (onBackGrounded) {
+      yawRate = previewDrive.steerInput * 0.25;
+      previewDrive.driftSlip = THREE.MathUtils.lerp(previewDrive.driftSlip, 0, 1 - Math.exp(-13 * dt));
+    } else if (previewDrive.driftActive) {
+      yawRate = previewDrive.driftDir * Math.min(1.25, 0.52 + absSpd * 0.016) * turnDir;
+      previewDrive.driftSlip = THREE.MathUtils.lerp(previewDrive.driftSlip, previewDrive.driftDir * 0.06, 1 - Math.exp(-13 * dt));
+    } else {
+      yawRate = absSpd > 0.35
+        ? previewDrive.steerInput * Math.min(2.35, 0.95 + absSpd * 0.036) * turnDir
+        : previewDrive.steerInput * 0.95;
+      previewDrive.driftSlip = THREE.MathUtils.lerp(previewDrive.driftSlip, 0, 1 - Math.exp(-13 * dt));
+    }
     previewDrive.yaw += yawRate * dt;
 
     const prevX = previewDrive.pos.x, prevZ = previewDrive.pos.z, prevY = previewDrive.pos.y;
@@ -12754,6 +13325,9 @@ const app = (() => {
           z: previewDrive.pos.z - fzS * 2.35,
           severity: 0.9,
           kind: "driftSpark",
+          mode: "boost",
+          dx: fxS, dz: fzS,
+          carSpeed: Math.abs(previewDrive.speed),
           rgb: [1.5, 0.28, 1.55]
         });
         audio.driftBoost(3);
@@ -12768,15 +13342,21 @@ const app = (() => {
       ? THREE.MathUtils.lerp(previewDrive.roll, 0, 1 - Math.exp((stabilizeActive ? -16 : -10) * dt))
       : THREE.MathUtils.lerp(previewDrive.roll, targetRoll, 1 - Math.exp(-10 * dt));
 
-    if ((boost || previewDrive.driftBoostT > 0 || (!airborne && !onBackGrounded && driftHold && absSpd > 8)) && Math.random() < dt * 26) {
+    if ((boost || previewDrive.driftBoostT > 0) && Math.random() < dt * 36) {
       const fx = -Math.sin(previewDrive.yaw), fz = -Math.cos(previewDrive.yaw);
+      const boostPalette = previewDrive.driftBoostT > 0
+        ? [[1, 1, 1], [0.25, 0.95, 1.65], [1.6, 0.78, 0.12], [1.5, 0.28, 1.55]][previewDrive.driftBoostTier || 3]
+        : (isTesla ? [1.35, 0.25, 0.35] : [0.22, 0.88, 1.65]);
       previewDrive.impacts.push({
         x: previewDrive.pos.x - fx * 2.25,
         y: previewDrive.pos.y + 0.22,
         z: previewDrive.pos.z - fz * 2.25,
-        severity: boost ? 0.55 : 0.4,
+        severity: boost ? 0.55 : 0.45,
         kind: "driftSpark",
-        rgb: previewDrive.driftBoostT > 0 ? [1.5, 0.28, 1.55] : boost ? (isTesla ? [1.35, 0.25, 0.35] : [0.22, 0.88, 1.65]) : [1.5, 0.78, 0.14]
+        mode: "boost",
+        dx: fx, dz: fz,
+        carSpeed: Math.abs(previewDrive.speed),
+        rgb: boostPalette
       });
     }
 
@@ -12793,7 +13373,7 @@ const app = (() => {
     }
 
     playerCar.root.position.copy(previewDrive.pos);
-    const pYaw = previewDrive.yaw + (!airborne && driftHold && absSpd > 8 ? previewDrive.steerInput * 0.2 : 0);
+    const pYaw = previewDrive.yaw + previewDrive.driftSlip;
     _qY.setFromAxisAngle(_axY, pYaw);
     _qX.setFromAxisAngle(_axX, previewDrive.pitch);
     _qZ.setFromAxisAngle(_axZ, previewDrive.roll);
@@ -12814,7 +13394,7 @@ const app = (() => {
     visualFx.update(previewDrive.impacts, dt, previewDrive.pos, previewFwd, Math.abs(previewDrive.speed));
     lighting.updateSunTarget(previewDrive.pos);
     const rpmNorm = THREE.MathUtils.clamp(absSpd / 78, 0, 1);
-    const maxRpm = isTesla ? 18500 : 13200;
+    const maxRpm = isCyber ? 13800 : isTesla ? 18500 : 13200;
     const pRpm = IDLE_RPM + rpmNorm * (maxRpm - IDLE_RPM);
     audio.update(pRpm, Math.max(input.thr, boost ? 1 : 0), input.thr > 0 || boost || firingAirBoost || absSpd > 1.2);
   }
@@ -12857,7 +13437,7 @@ const app = (() => {
           sim.drsActive ? -0.46 : 0,
           1 - Math.exp(-16 * dt)
         );
-        playerCar.frontFlap.visible = !playerCar.isTesla && sim.frontWingDamage < 0.85;
+        playerCar.frontFlap.visible = !playerCar.isTesla && !playerCar.isCybertruck && sim.frontWingDamage < 0.85;
         playerCar.frontFlap.rotation.x = playerCar.baseFrontTilt + sim.frontWingDamage * 0.18;
         playerCar.frontFlap.rotation.z = (sim.leftWingHealth - sim.rightWingHealth) * 0.0022;
 
@@ -12883,14 +13463,16 @@ const app = (() => {
         m.rearLightMat.emissiveIntensity = ai.braking ? 3.0 : ai.wipedOut ? 1.8 : 0.2;
       }
 
+      updateRemotePlayerCars(dt);
+
       _fwd.set(-Math.sin(sim.yaw), 0, -Math.cos(sim.yaw));
       lighting.updateSunTarget(sim.pos);
       visualFx.update(sim.pendingImpacts, dt, sim.pos, _fwd, sim.speed);
       audio.update(sim.rpm, sim.throttleS, sim.phase === "racing");
       updateHud();
-      if (activeMatch && isSupabaseConfigured() && sim.phase === "racing") {
+      if (activeMatch && isSupabaseConfigured() && (sim.phase === "racing" || sim.phase === "countdown")) {
         matchSyncTimer += dt;
-        if (matchSyncTimer >= 1.5) {
+        if (matchSyncTimer >= 0.25) {
           matchSyncTimer = 0;
           const snap = sim.snapshot();
           syncApexMatchDriver(activeMatch.id, buildDriverMatchEntry(snap, "racing")).then((res) => {
@@ -12921,6 +13503,13 @@ const app = (() => {
   showHub();
   applyResponsiveLayout();
   afterDraw(tick);
+  setTimeout(() => {
+    if (!builtGarage) {
+      builtGarage = buildGarageScene(textures, isSoft);
+      builtGarage.group.visible = false;
+      scene.add(builtGarage.group);
+    }
+  }, 400);
 
   return { showHub, showGarage, startSession, exitToHub, openSettingsModal, openMobileLayoutEditor, detectDeviceProfile, applyResponsiveLayout, state };
 })();
