@@ -5,7 +5,6 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 
 function makeCanvas(w, h) {
   const c = document.createElement('canvas');
@@ -1030,6 +1029,149 @@ export function createSharedCarGeos() {
     ], 0.025, 24),
   ], false);
 
+  // Tesla Cybertruck — Brushed Stainless-Steel Triangular Exoskeleton Wedge
+  const sampleLinear = (stops, z) => {
+    if (z <= stops[0][0]) return stops[0][1];
+    const last = stops[stops.length - 1];
+    if (z >= last[0]) return last[1];
+    for (let i = 0; i < stops.length - 1; i++) {
+      const [z0, v0] = stops[i], [z1, v1] = stops[i + 1];
+      if (z <= z1) return lerp(v0, v1, (z - z0) / Math.max(1e-5, z1 - z0));
+    }
+    return last[1];
+  };
+  const cbZStations = [
+    -2.42, -2.30, -2.23, -1.99, -1.75, -1.51, -1.35, -1.27, -0.72, -0.18,
+    0.45, 0.85, 1.18, 1.42, 1.66, 1.90, 2.14, 2.38,
+  ];
+  const cbWTopStops = [[-2.42, 0.84], [-1.35, 0.86], [-0.18, 0.76], [0.85, 0.82], [2.38, 0.88]];
+  const cbWShldrStops = [[-2.42, 0.94], [-1.35, 1.03], [-0.18, 1.04], [2.38, 1.01]];
+  const cbWSillStops = [[-2.42, 0.86], [-1.35, 0.96], [-0.18, 0.96], [2.38, 0.94]];
+  const cbYPeakStops = [[-2.42, 0.72], [-1.35, 0.98], [-0.18, 1.60], [2.38, 1.12]];
+  const cbYShldrStops = [[-2.42, 0.68], [-1.35, 0.93], [-0.18, 1.05], [2.38, 1.08]];
+  const cbYBaseStops = [[-2.42, 0.44], [-2.18, 0.28], [2.16, 0.28], [2.38, 0.46]];
+
+  const cbBodyRings = cbZStations.map((z) => {
+    const wTop = sampleLinear(cbWTopStops, z);
+    const wSh = sampleLinear(cbWShldrStops, z);
+    const wSill = sampleLinear(cbWSillStops, z);
+    const yPeak = sampleLinear(cbYPeakStops, z);
+    const ySh = sampleLinear(cbYShldrStops, z);
+    const yBase = sampleLinear(cbYBaseStops, z);
+    const dzF = Math.abs(z + 1.75);
+    const dzR = Math.abs(z - 1.66);
+    const trapArch = (dz) => (dz < 0.48 ? Math.min(0.84, 0.84 - Math.max(0, dz - 0.24) * 2.1) : 0);
+    const yArch = Math.max(trapArch(dzF), trapArch(dzR));
+    const ySill = Math.max(yBase, yArch);
+    const inWell = dzF < 0.49 || dzR < 0.49;
+    const wInner = inWell ? 0.50 : Math.min(wSill * 0.84, 0.78);
+    const yRoofEdge = z < -1.35 ? lerp(yPeak, ySh, 0.14) : yPeak - 0.02;
+    const yCrease = lerp(ySill, ySh, 0.48);
+    const wCrease = lerp(wSill, wSh, 0.65) + 0.015;
+    return [
+      [0, yPeak, z],
+      [wTop * 0.65, lerp(yPeak, yRoofEdge, 0.45), z],
+      [wTop, yRoofEdge, z],
+      [wSh, ySh, z],
+      [wCrease, yCrease, z],
+      [wSill, ySill, z],
+      [wInner, Math.max(yBase, ySill - 0.02), z],
+      [wInner, yBase, z],
+      [0, yBase, z],
+      [-wInner, yBase, z],
+      [-wInner, Math.max(yBase, ySill - 0.02), z],
+      [-wSill, ySill, z],
+      [-wCrease, yCrease, z],
+      [-wSh, ySh, z],
+      [-wTop, yRoofEdge, z],
+      [-wTop * 0.65, lerp(yPeak, yRoofEdge, 0.45), z],
+    ];
+  });
+  const cyberPaintGeo = buildClosedLoft(cbBodyRings);
+
+  const cbGlassStations = [
+    { z: -1.34, wT: 0.79, wB: 0.90, yT: 0.995, yB: 0.945 },
+    { z: -0.76, wT: 0.76, wB: 0.92, yT: 1.30, yB: 1.00 },
+    { z: -0.18, wT: 0.74, wB: 0.95, yT: 1.608, yB: 1.055 },
+    { z: 0.42,  wT: 0.76, wB: 0.96, yT: 1.495, yB: 1.065 },
+    { z: 0.88,  wT: 0.78, wB: 0.96, yT: 1.405, yB: 1.072 },
+  ];
+  const cbGlassRings = cbGlassStations.map((gs) => [
+    [0, gs.yT + 0.008, gs.z],
+    [gs.wT, gs.yT, gs.z],
+    [gs.wB + 0.025, gs.yB, gs.z],
+    [0, gs.yB - 0.02, gs.z],
+    [-(gs.wB + 0.025), gs.yB, gs.z],
+    [-gs.wT, gs.yT, gs.z],
+  ]);
+  const cyberGlassGeo = buildClosedLoft(cbGlassRings);
+
+  const mkTrapFlare = (side, axleZ) => {
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.50, 0.34);
+    shape.lineTo(-0.30, 0.86);
+    shape.lineTo(0.30, 0.86);
+    shape.lineTo(0.50, 0.34);
+    shape.lineTo(0.43, 0.34);
+    shape.lineTo(0.25, 0.78);
+    shape.lineTo(-0.25, 0.78);
+    shape.lineTo(-0.43, 0.34);
+    shape.closePath();
+    const g = new THREE.ExtrudeGeometry(shape, { depth: 0.09, bevelEnabled: false });
+    g.rotateY(Math.PI / 2);
+    const out = g.index ? g.toNonIndexed() : g;
+    if (out !== g) g.dispose();
+    return prep(out, side * 0.96, 0, axleZ);
+  };
+  const cyberCarbonGeo = mergeGeometries([
+    // Angular trapezoidal wheel-arch flares
+    mkTrapFlare(-1, -1.75),
+    mkTrapFlare(1, -1.75),
+    mkTrapFlare(-1, 1.66),
+    mkTrapFlare(1, 1.66),
+    // Heavy-duty matte-black front & rear armor bumpers + bash plate
+    prep(new THREE.BoxGeometry(1.92, 0.22, 0.22), 0, 0.43, -2.41, -0.14, 0, 0),
+    prep(new THREE.BoxGeometry(1.48, 0.09, 0.36), 0, 0.28, -2.26, 0.22, 0, 0),
+    prep(new THREE.BoxGeometry(1.98, 0.24, 0.20), 0, 0.44, 2.38, 0.08, 0, 0),
+    // Lower door rocker armor skirts & inner wheel-well liners
+    prep(new THREE.BoxGeometry(0.10, 0.14, 2.42), -0.95, 0.31, -0.04),
+    prep(new THREE.BoxGeometry(0.10, 0.14, 2.42), 0.95, 0.31, -0.04),
+    mkWheelTub(-1, -1.75, 0.41, 0.38),
+    mkWheelTub(1, -1.75, 0.41, 0.38),
+    mkWheelTub(-1, 1.66, 0.42, 0.40),
+    mkWheelTub(1, 1.66, 0.42, 0.40),
+    // Slatted matte-black motorized vault tonneau cover across rear bed
+    prep(new THREE.BoxGeometry(1.44, 0.04, 1.48), 0, 1.26, 1.62, -0.186, 0, 0),
+    prep(new THREE.BoxGeometry(0.06, 0.44, 0.06), -0.74, 1.24, -0.16, 0.18, 0, -0.26),
+    prep(new THREE.BoxGeometry(0.06, 0.44, 0.06), 0.74, 1.24, -0.16, 0.18, 0, 0.26),
+    // Triangular matte-black side mirrors & stalks
+    prep(new THREE.BoxGeometry(0.16, 0.09, 0.13), -1.08, 1.00, -1.04, 0, -0.24, 0),
+    prep(new THREE.BoxGeometry(0.16, 0.09, 0.13), 1.08, 1.00, -1.04, 0, 0.24, 0),
+    prep(new THREE.BoxGeometry(0.12, 0.03, 0.05), -0.99, 0.98, -1.04),
+    prep(new THREE.BoxGeometry(0.12, 0.03, 0.05), 0.99, 0.98, -1.04),
+  ], false);
+
+  const cyberTrimGeo = mergeGeometries([
+    // Brushed angular sail-pillar top trim & tailgate edge accent
+    prep(new THREE.BoxGeometry(0.04, 0.04, 2.58), -0.82, 1.36, 1.10, -0.186, 0.045, 0),
+    prep(new THREE.BoxGeometry(0.04, 0.04, 2.58), 0.82, 1.36, 1.10, -0.186, -0.045, 0),
+    prep(new THREE.BoxGeometry(1.76, 0.035, 0.05), 0, 0.70, -2.43),
+  ], false);
+
+  const cyberHeadlightGeo = mergeGeometries([
+    // Signature Cybertruck full-width horizontal LED DRL bar + lower bumper fog pods
+    prep(new THREE.BoxGeometry(1.76, 0.042, 0.04), 0, 0.72, -2.425),
+    prep(new THREE.BoxGeometry(0.24, 0.035, 0.04), -0.68, 0.50, -2.45),
+    prep(new THREE.BoxGeometry(0.24, 0.035, 0.04), 0.68, 0.50, -2.45),
+  ], false);
+
+  const cyberTaillightGeo = mergeGeometries([
+    // Signature Cybertruck full-width rear red LED light bar
+    prep(new THREE.BoxGeometry(1.88, 0.048, 0.04), 0, 1.10, 2.385),
+    prep(new THREE.BoxGeometry(0.22, 0.035, 0.04), -0.76, 0.48, 2.42),
+    prep(new THREE.BoxGeometry(0.22, 0.035, 0.04), 0.76, 0.48, 2.42),
+  ], false);
+
   return {
     paintGeo,
     sidepodPaintGeo,
@@ -1044,6 +1186,12 @@ export function createSharedCarGeos() {
     teslaTrimGeo,
     teslaHeadlightGeo,
     teslaTaillightGeo,
+    cyberPaintGeo,
+    cyberCarbonGeo,
+    cyberGlassGeo,
+    cyberTrimGeo,
+    cyberHeadlightGeo,
+    cyberTaillightGeo,
     wheelBodyGeo,
     wheelScreenGeo,
     wheelDialGeo,
@@ -1080,6 +1228,12 @@ export function createSharedCarGeos() {
       teslaTrimGeo.dispose();
       teslaHeadlightGeo.dispose();
       teslaTaillightGeo.dispose();
+      cyberPaintGeo.dispose();
+      cyberCarbonGeo.dispose();
+      cyberGlassGeo.dispose();
+      cyberTrimGeo.dispose();
+      cyberHeadlightGeo.dispose();
+      cyberTaillightGeo.dispose();
       wheelBodyGeo.dispose();
       wheelScreenGeo.dispose();
       wheelDialGeo.dispose();
@@ -1111,47 +1265,53 @@ export function applyCarVisualConfig(car, livery, compound, specs, tex) {
   const fw = frontWing || { spanScaleX: 1, chordScaleZ: 1, flapPitchRad: 0, endplateScaleY: 1, endplateCantRad: 0, showCascade: true };
   const sp = sidepod || { widthScaleX: 1, showLouvers: true };
   const isTesla = Boolean(specs.isTeslaRoadster);
+  const isCyber = Boolean(specs.isCybertruck);
+  const isSpecialBody = isTesla || isCyber;
   car.isTesla = isTesla;
-  if (car.f1BodyGroup) car.f1BodyGroup.visible = !isTesla;
+  car.isCybertruck = isCyber;
+  if (car.f1BodyGroup) car.f1BodyGroup.visible = !isSpecialBody;
   if (car.teslaBodyGroup) car.teslaBodyGroup.visible = isTesla;
+  if (car.cyberBodyGroup) car.cyberBodyGroup.visible = isCyber;
 
-  const wantMap = !isTesla && finish.useRawCarbonPaint ? tex.carbon : null;
+  const wantMap = !isSpecialBody && finish.useRawCarbonPaint ? tex.carbon : null;
   if (car.paintMat.map !== wantMap) {
     car.paintMat.map = wantMap;
     car.paintMat.needsUpdate = true;
   }
-  car.paintMat.color.set(isTesla ? '#E4E8EE' : (finish.useRawCarbonPaint ? '#4A5160' : livery.primaryColor));
-  car.paintMat.metalness = isTesla ? 0.18 : finish.metalness;
-  car.paintMat.roughness = isTesla ? 0.22 : finish.roughness;
-  car.paintMat.clearcoat = isTesla ? 0.55 : Math.min(0.7, finish.clearcoat);
-  car.paintMat.clearcoatRoughness = isTesla ? 0.14 : Math.max(0.10, finish.clearcoatRoughness);
-  car.paintMat.envMapIntensity = isTesla ? 0.65 : 0.72;
+  car.paintMat.color.set(isCyber ? '#CBD5E1' : isTesla ? '#E4E8EE' : (finish.useRawCarbonPaint ? '#4A5160' : livery.primaryColor));
+  car.paintMat.metalness = isCyber ? 0.90 : isTesla ? 0.18 : finish.metalness;
+  car.paintMat.roughness = isCyber ? 0.24 : isTesla ? 0.22 : finish.roughness;
+  car.paintMat.clearcoat = isCyber ? 0.12 : isTesla ? 0.55 : Math.min(0.7, finish.clearcoat);
+  car.paintMat.clearcoatRoughness = isCyber ? 0.22 : isTesla ? 0.14 : Math.max(0.10, finish.clearcoatRoughness);
+  car.paintMat.envMapIntensity = isCyber ? 0.88 : isTesla ? 0.65 : 0.72;
 
-  car.accentMat.color.set(isTesla ? '#0F172A' : livery.accentColor);
-  car.helmetMat.color.set(isTesla ? '#F8FAFC' : livery.helmetColor);
-  car.sideMat.map = tex.tyres[compound];
-  car.sideMat.needsUpdate = true;
+  car.accentMat.color.set(isSpecialBody ? '#0F172A' : livery.accentColor);
+  car.helmetMat.color.set(isSpecialBody ? '#F8FAFC' : livery.helmetColor);
+  if (car.sideMat.map !== tex.tyres[compound]) {
+    car.sideMat.map = tex.tyres[compound];
+    car.sideMat.needsUpdate = true;
+  }
 
-  const wantRimMap = isTesla ? tex.rimSpoke : (rim.hasAeroCovers ? tex.rimCover : tex.rimSpoke);
-  const wantAlphaTest = isTesla ? 0.42 : (rim.hasAeroCovers ? 0 : 0.42);
+  const wantRimMap = isCyber ? tex.rimCover : isTesla ? tex.rimSpoke : (rim.hasAeroCovers ? tex.rimCover : tex.rimSpoke);
+  const wantAlphaTest = isCyber ? 0 : isTesla ? 0.42 : (rim.hasAeroCovers ? 0 : 0.42);
   if (car.wheelRimMat.map !== wantRimMap || car.wheelRimMat.alphaTest !== wantAlphaTest) {
     car.wheelRimMat.map = wantRimMap;
     car.wheelRimMat.alphaTest = wantAlphaTest;
     car.wheelRimMat.needsUpdate = true;
   }
-  car.wheelRimMat.color.setHex(isTesla ? 0x262d38 : rim.rimColor);
-  car.wheelRimMat.metalness = isTesla ? 0.88 : rim.rimMetalness;
-  car.wheelRimMat.roughness = isTesla ? 0.22 : rim.rimRoughness;
+  car.wheelRimMat.color.setHex(isCyber ? 0x1e2430 : isTesla ? 0x262d38 : rim.rimColor);
+  car.wheelRimMat.metalness = isCyber ? 0.42 : isTesla ? 0.88 : rim.rimMetalness;
+  car.wheelRimMat.roughness = isCyber ? 0.48 : isTesla ? 0.22 : rim.rimRoughness;
 
   car.floorEdgeMat.color.setHex(floor.edgeColor);
-  car.leftFloorEdge.visible = !isTesla;
-  car.rightFloorEdge.visible = !isTesla;
+  car.leftFloorEdge.visible = !isSpecialBody;
+  car.rightFloorEdge.visible = !isSpecialBody;
   car.leftFloorEdge.scale.set(floor.edgeScaleX, 1, 1);
   car.rightFloorEdge.scale.set(floor.edgeScaleX, 1, 1);
 
   if (car.leftSidepod && car.rightSidepod) {
-    car.leftSidepod.visible = !isTesla;
-    car.rightSidepod.visible = !isTesla;
+    car.leftSidepod.visible = !isSpecialBody;
+    car.rightSidepod.visible = !isSpecialBody;
     car.leftSidepod.scale.set(sp.widthScaleX, 1, 1);
     car.rightSidepod.scale.set(sp.widthScaleX, 1, 1);
     if (car.sidepodLouvers) car.sidepodLouvers.forEach((m) => { m.visible = sp.showLouvers; });
@@ -1161,7 +1321,7 @@ export function applyCarVisualConfig(car, livery, compound, specs, tex) {
   car.brakeMat.metalness = brk.rotorMetalness;
 
   car.baseFrontTilt = (aero.wingTiltRad * 0.25) + fw.flapPitchRad;
-  car.frontFlap.visible = !isTesla;
+  car.frontFlap.visible = !isSpecialBody;
   car.frontFlap.scale.set(fw.spanScaleX, 1, fw.chordScaleZ);
   if (car.frontUpperFlap) {
     car.frontUpperFlap.rotation.set(car.baseFrontTilt, 0, 0);
@@ -1179,19 +1339,19 @@ export function applyCarVisualConfig(car, livery, compound, specs, tex) {
     car.frontCascadeR.rotation.x = car.baseFrontTilt * 1.15;
   }
 
-  car.rearWingGroup.visible = !isTesla;
+  car.rearWingGroup.visible = !isSpecialBody;
   car.rearWingGroup.rotation.x = aero.wingTiltRad;
   car.rearWingGroup.scale.set(1, 1, aero.wingScaleZ);
-  if (car.helmetGroup) car.helmetGroup.visible = !isTesla;
-  if (car.steerWheel) car.steerWheel.visible = !isTesla;
-  if (car.rearLightMesh) car.rearLightMesh.visible = !isTesla;
+  if (car.helmetGroup) car.helmetGroup.visible = !isSpecialBody;
+  if (car.steerWheel) car.steerWheel.visible = !isSpecialBody;
+  if (car.rearLightMesh) car.rearLightMesh.visible = !isSpecialBody;
 
-  if (car.flKnuckle) car.flKnuckle.position.x = isTesla ? -0.80 : -0.88;
-  if (car.frKnuckle) car.frKnuckle.position.x = isTesla ? 0.80 : 0.88;
-  if (car.rlHub) car.rlHub.position.x = isTesla ? -0.78 : -0.88;
-  if (car.rrHub) car.rrHub.position.x = isTesla ? 0.78 : 0.88;
+  if (car.flKnuckle) car.flKnuckle.position.x = isCyber ? -0.82 : isTesla ? -0.80 : -0.88;
+  if (car.frKnuckle) car.frKnuckle.position.x = isCyber ? 0.82 : isTesla ? 0.80 : 0.88;
+  if (car.rlHub) car.rlHub.position.x = isCyber ? -0.80 : isTesla ? -0.78 : -0.88;
+  if (car.rrHub) car.rrHub.position.x = isCyber ? 0.80 : isTesla ? 0.78 : 0.88;
 
-  car.rideOffset = isTesla ? 0 : susp.rideHeightDelta;
+  car.rideOffset = isSpecialBody ? 0 : susp.rideHeightDelta;
   car.chassis.position.y = car.rideOffset;
 }
 
@@ -1348,6 +1508,19 @@ export function spawnCarInstance(geos, livery, compound, specs, tex) {
   );
   chassis.add(teslaBodyGroup);
 
+  const cyberGlassMesh = new THREE.Mesh(geos.cyberGlassGeo, visorMat);
+  const cyberBodyGroup = new THREE.Group();
+  cyberBodyGroup.visible = false;
+  cyberBodyGroup.add(
+    castMesh(geos.cyberPaintGeo, paintMat),
+    castMesh(geos.cyberCarbonGeo, carbonMat),
+    cyberGlassMesh,
+    castMesh(geos.cyberTrimGeo, chromeMat),
+    new THREE.Mesh(geos.cyberHeadlightGeo, teslaHeadMat),
+    new THREE.Mesh(geos.cyberTaillightGeo, teslaTailMat)
+  );
+  chassis.add(cyberBodyGroup);
+
   // Driver Helmet Group (hidden in Halo cockpit camera so visor never obscures view)
   const helmetGroup = new THREE.Group();
   helmetGroup.add(castMesh(geos.helmetGeo, helmetMat), new THREE.Mesh(geos.visorGeo, visorMat));
@@ -1464,12 +1637,15 @@ export function spawnCarInstance(geos, livery, compound, specs, tex) {
     root,
     chassis,
     isTesla: false,
+    isCybertruck: false,
     f1BodyGroup,
     leftSidepod,
     rightSidepod,
     sidepodLouvers,
     teslaBodyGroup,
     teslaGlassMesh,
+    cyberBodyGroup,
+    cyberGlassMesh,
     helmetGroup,
     steerWheel,
     flKnuckle,
@@ -2278,17 +2454,6 @@ export function buildGarageScene(tex, isSoft = false) {
     group.add(housing, diffuser);
   }
 
-  if (!isSoft) {
-    RectAreaLightUniformsLib.init();
-    const areaTop = new THREE.RectAreaLight(0xf5f9ff, 3.2, 7.2, 4.5);
-    areaTop.position.set(0, 5.2, 0);
-    areaTop.lookAt(0, 0, 0);
-    const areaFront = new THREE.RectAreaLight(0xe0f2fe, 1.9, 5.5, 2.2);
-    areaFront.position.set(0, 2.5, -5.6);
-    areaFront.lookAt(0, 0.5, 0);
-    group.add(areaTop, areaFront);
-  }
-
   return {
     group,
     setAccentColor: (hex) => {
@@ -2355,6 +2520,9 @@ export function setupSceneLighting(scene, renderer, isSoft = false) {
       sun.shadow.camera.top = d;
       sun.shadow.camera.bottom = -d;
       sun.shadow.camera.updateProjectionMatrix();
+      rim.position.set(-130, 85, -110);
+      rim.color.setHex(0xb8d4f0);
+      rim.intensity = 0.38;
       if (meta.id === 'spa') {
         sun.color.setHex(0xf1f6ff);
         sun.intensity = 1.75;
@@ -2384,11 +2552,11 @@ export function setupSceneLighting(scene, renderer, isSoft = false) {
     applyGarageLighting: () => {
       scene.background = new THREE.Color('#090d14');
       scene.fog = new THREE.FogExp2('#090d14', 0.015);
-      hemi.color.setHex(0xcbdcf7);
-      hemi.groundColor.setHex(0x181c24);
-      hemi.intensity = 0.85;
+      hemi.color.setHex(0xdbeafe);
+      hemi.groundColor.setHex(0x1e2430);
+      hemi.intensity = 1.15;
       sun.color.setHex(0xfff8ee);
-      sun.intensity = 1.75;
+      sun.intensity = 2.05;
       sun.target.position.set(0, 0.4, 0);
       sun.position.set(5.5, 9.5, 6.2);
       if (!isSoft) {
@@ -2400,7 +2568,9 @@ export function setupSceneLighting(scene, renderer, isSoft = false) {
         sun.shadow.camera.bottom = -7;
         sun.shadow.camera.updateProjectionMatrix();
       }
-      rim.intensity = 0.55;
+      rim.position.set(-4.5, 4.2, -5.2);
+      rim.color.setHex(0xd8ecff);
+      rim.intensity = 1.05;
     },
     updateSunTarget: (targetPos) => {
       sun.target.position.copy(targetPos);
@@ -2448,29 +2618,139 @@ export function createPostPipeline(renderer, scene, camera, isSoft) {
 // POOLED MOTORSPORT PARTICLES (SPARKS, SMOKE, HIGH-SPEED WIND STREAKS)
 // ============================================================================
 export function createVisualFx(scene, tex) {
-  const MAX_SPARKS = 200;
+  const MAX_SPARKS = 420;
   const sparkGeo = new THREE.BufferGeometry();
+  const quadVerts = MAX_SPARKS * 4;
+  const sparkHeadAttrData = new Float32Array(quadVerts * 3);
+  const sparkTailAttrData = new Float32Array(quadVerts * 3);
+  const sparkCornerData = new Float32Array(quadVerts * 2);
+  const sparkWidthData = new Float32Array(quadVerts);
+  const sparkColorData = new Float32Array(quadVerts * 4);
+  const sparkIndices = new Uint16Array(MAX_SPARKS * 6);
+
+  for (let i = 0; i < MAX_SPARKS; i++) {
+    const v = i * 4;
+    sparkCornerData[v * 2] = -1; sparkCornerData[v * 2 + 1] = 0;
+    sparkCornerData[(v + 1) * 2] = 1; sparkCornerData[(v + 1) * 2 + 1] = 0;
+    sparkCornerData[(v + 2) * 2] = 1; sparkCornerData[(v + 2) * 2 + 1] = 1;
+    sparkCornerData[(v + 3) * 2] = -1; sparkCornerData[(v + 3) * 2 + 1] = 1;
+    for (let k = 0; k < 4; k++) {
+      sparkHeadAttrData[(v + k) * 3 + 1] = -9999;
+      sparkTailAttrData[(v + k) * 3 + 1] = -9999;
+    }
+    const idx = i * 6;
+    sparkIndices[idx] = v;
+    sparkIndices[idx + 1] = v + 1;
+    sparkIndices[idx + 2] = v + 2;
+    sparkIndices[idx + 3] = v;
+    sparkIndices[idx + 4] = v + 2;
+    sparkIndices[idx + 5] = v + 3;
+  }
+
+  const sparkHeadAttr = new THREE.BufferAttribute(sparkHeadAttrData, 3);
+  sparkHeadAttr.setUsage(THREE.DynamicDrawUsage);
+  const sparkTailAttr = new THREE.BufferAttribute(sparkTailAttrData, 3);
+  sparkTailAttr.setUsage(THREE.DynamicDrawUsage);
+  const sparkCornerAttr = new THREE.BufferAttribute(sparkCornerData, 2);
+  const sparkWidthAttr = new THREE.BufferAttribute(sparkWidthData, 1);
+  sparkWidthAttr.setUsage(THREE.DynamicDrawUsage);
+  const sparkColorAttr = new THREE.BufferAttribute(sparkColorData, 4);
+  sparkColorAttr.setUsage(THREE.DynamicDrawUsage);
+
+  sparkGeo.setAttribute('position', sparkHeadAttr);
+  sparkGeo.setAttribute('aTail', sparkTailAttr);
+  sparkGeo.setAttribute('aCorner', sparkCornerAttr);
+  sparkGeo.setAttribute('aWidth', sparkWidthAttr);
+  sparkGeo.setAttribute('aColor', sparkColorAttr);
+  sparkGeo.setIndex(new THREE.BufferAttribute(sparkIndices, 1));
+
+  const sparkMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */`
+      attribute vec3 aTail;
+      attribute vec2 aCorner;
+      attribute float aWidth;
+      attribute vec4 aColor;
+      varying vec2 vUv;
+      varying vec4 vColor;
+
+      void main() {
+        vUv = aCorner;
+        vColor = aColor;
+        vec4 mvHead = modelViewMatrix * vec4(position, 1.0);
+        vec4 mvTail = modelViewMatrix * vec4(aTail, 1.0);
+        vec2 seg2 = mvHead.xy - mvTail.xy;
+        float segLen = length(seg2);
+        vec2 dir2 = segLen > 0.0005 ? (seg2 / segLen) : vec2(0.0, 1.0);
+        vec2 perp2 = vec2(-dir2.y, dir2.x);
+
+        vec3 pView = mix(mvTail.xyz, mvHead.xyz, aCorner.y);
+        if (segLen < aWidth * 2.4) {
+          float pad = (aWidth * 2.4 - segLen) * 0.5;
+          pView.xy += dir2 * ((aCorner.y - 0.5) * 2.0 * pad);
+        }
+        float tipTaper = mix(0.24, 1.0, smoothstep(0.0, 0.45, aCorner.y)) * (1.0 - smoothstep(0.86, 1.0, aCorner.y * 0.96));
+        pView.xy += perp2 * (aCorner.x * aWidth * max(0.18, tipTaper));
+        gl_Position = projectionMatrix * vec4(pView, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */`
+      varying vec2 vUv;
+      varying vec4 vColor;
+
+      void main() {
+        float across = max(0.0, 1.0 - abs(vUv.x));
+        float coreWidth = pow(across, 1.45);
+        float along = pow(clamp(vUv.y, 0.0, 1.0), 0.48) * (1.0 - smoothstep(0.88, 1.0, vUv.y));
+        float hotCore = pow(across, 3.0) * smoothstep(0.35, 0.90, vUv.y) * (1.0 - smoothstep(0.90, 1.0, vUv.y));
+        float intensity = (coreWidth * along * 1.15 + hotCore * 0.75) * vColor.a;
+        if (intensity < 0.01) discard;
+        vec3 col = mix(vColor.rgb, vColor.rgb * 1.38 + vec3(0.58), clamp(hotCore * 1.1, 0.0, 0.85));
+        gl_FragColor = vec4(col * intensity, intensity);
+      }
+    `,
+  });
+
+  const sparkMesh = new THREE.Mesh(sparkGeo, sparkMat);
+  sparkMesh.frustumCulled = false;
+  sparkMesh.renderOrder = 6;
+  scene.add(sparkMesh);
+
+  // Per-particle CPU simulation arrays
   const sparkPos = new Float32Array(MAX_SPARKS * 3);
-  const sparkCol = new Float32Array(MAX_SPARKS * 3);
-  const sparkBaseCol = new Float32Array(MAX_SPARKS * 3);
   const sparkVel = new Float32Array(MAX_SPARKS * 3);
+  const sparkDir = new Float32Array(MAX_SPARKS * 3); // unit streak orientation vector
+  const sparkBaseCol = new Float32Array(MAX_SPARKS * 3);
   const sparkLife = new Float32Array(MAX_SPARKS);
   const sparkMax = new Float32Array(MAX_SPARKS);
-  for (let i = 0; i < MAX_SPARKS; i++) sparkPos[i * 3 + 1] = -9999;
-  const sparkPosAttr = new THREE.BufferAttribute(sparkPos, 3);
-  sparkPosAttr.setUsage(THREE.DynamicDrawUsage);
-  const sparkColAttr = new THREE.BufferAttribute(sparkCol, 3);
-  sparkColAttr.setUsage(THREE.DynamicDrawUsage);
-  sparkGeo.setAttribute('position', sparkPosAttr);
-  sparkGeo.setAttribute('color', sparkColAttr);
-  const sparkMat = new THREE.PointsMaterial({
-    map: tex.spark, size: 0.46, transparent: true, depthWrite: false,
-    blending: THREE.AdditiveBlending, vertexColors: true,
-  });
-  const sparkPoints = new THREE.Points(sparkGeo, sparkMat);
-  sparkPoints.frustumCulled = false;
-  scene.add(sparkPoints);
+  const sparkGrav = new Float32Array(MAX_SPARKS);
+  const sparkFloorY = new Float32Array(MAX_SPARKS);
+  const sparkLen = new Float32Array(MAX_SPARKS);
+  const sparkHalfW = new Float32Array(MAX_SPARKS);
+  const sparkBounce = new Uint8Array(MAX_SPARKS);
   let sparkCursor = 0;
+
+  const writeSparkQuad = (i, hx, hy, hz, tx, ty, tz, hw, r, g, b, a) => {
+    const v = i * 4;
+    for (let k = 0; k < 4; k++) {
+      const p3 = (v + k) * 3;
+      const p4 = (v + k) * 4;
+      sparkHeadAttrData[p3] = hx;
+      sparkHeadAttrData[p3 + 1] = hy;
+      sparkHeadAttrData[p3 + 2] = hz;
+      sparkTailAttrData[p3] = tx;
+      sparkTailAttrData[p3 + 1] = ty;
+      sparkTailAttrData[p3 + 2] = tz;
+      sparkWidthData[v + k] = hw;
+      sparkColorData[p4] = r;
+      sparkColorData[p4 + 1] = g;
+      sparkColorData[p4 + 2] = b;
+      sparkColorData[p4 + 3] = a;
+    }
+  };
 
   const MAX_SMOKE = 96;
   const smokeGeo = new THREE.BufferGeometry();
@@ -2514,28 +2794,117 @@ export function createVisualFx(scene, tex) {
     ahead: (i % 7) * 3.8,
   }));
 
-  const emitSpark = (x, y, z, sev, rgb = null) => {
+  const allocSpark = (x, y, z, vx, vy, vz, dx, dy, dz, len, hw, maxLife, grav, floorY, bounce, rgb) => {
     const idx = sparkCursor;
     sparkCursor = (sparkCursor + 1) % MAX_SPARKS;
-    sparkPos[idx * 3] = x + (Math.random() - 0.5) * 0.45;
-    sparkPos[idx * 3 + 1] = y + Math.random() * 0.25;
-    sparkPos[idx * 3 + 2] = z + (Math.random() - 0.5) * 0.45;
-    const spd = 4 + sev * 12;
-    const ang = Math.random() * Math.PI * 2;
-    sparkVel[idx * 3] = Math.cos(ang) * spd * (0.4 + Math.random() * 0.8);
-    sparkVel[idx * 3 + 1] = 2.2 + Math.random() * (4.5 + sev * 5);
-    sparkVel[idx * 3 + 2] = Math.sin(ang) * spd * (0.4 + Math.random() * 0.8);
-    sparkMax[idx] = 0.22 + Math.random() * 0.34;
-    sparkLife[idx] = sparkMax[idx];
-    const br = rgb ? rgb[0] : 1.25;
-    const bg = rgb ? rgb[1] : 0.72 + Math.random() * 0.25;
+    sparkPos[idx * 3] = x;
+    sparkPos[idx * 3 + 1] = y;
+    sparkPos[idx * 3 + 2] = z;
+    sparkVel[idx * 3] = vx;
+    sparkVel[idx * 3 + 1] = vy;
+    sparkVel[idx * 3 + 2] = vz;
+    const dLen = Math.hypot(dx, dy, dz) || 1;
+    sparkDir[idx * 3] = dx / dLen;
+    sparkDir[idx * 3 + 1] = dy / dLen;
+    sparkDir[idx * 3 + 2] = dz / dLen;
+    sparkLen[idx] = len;
+    sparkHalfW[idx] = hw;
+    sparkMax[idx] = maxLife;
+    sparkLife[idx] = maxLife;
+    sparkGrav[idx] = grav;
+    sparkFloorY[idx] = floorY;
+    sparkBounce[idx] = bounce ? 1 : 0;
+    const br = rgb ? rgb[0] : 1.35;
+    const bg = rgb ? rgb[1] : 0.78 + Math.random() * 0.22;
     const bb = rgb ? rgb[2] : 0.24;
     sparkBaseCol[idx * 3] = br;
     sparkBaseCol[idx * 3 + 1] = bg;
     sparkBaseCol[idx * 3 + 2] = bb;
-    sparkCol[idx * 3] = br;
-    sparkCol[idx * 3 + 1] = bg;
-    sparkCol[idx * 3 + 2] = bb;
+    writeSparkQuad(
+      idx,
+      x, y, z,
+      x - sparkDir[idx * 3] * len, y - sparkDir[idx * 3 + 1] * len, z - sparkDir[idx * 3 + 2] * len,
+      hw, br, bg, bb, 1
+    );
+  };
+
+  const emitSpark = (x, y, z, sev, rgb = null) => {
+    const spd = 7 + sev * 16 + Math.random() * 6;
+    const ang = Math.random() * Math.PI * 2;
+    const vx = Math.cos(ang) * spd * (0.45 + Math.random() * 0.75);
+    const vy = 2.6 + Math.random() * (5.2 + sev * 6.5);
+    const vz = Math.sin(ang) * spd * (0.45 + Math.random() * 0.75);
+    allocSpark(
+      x + (Math.random() - 0.5) * 0.35,
+      y + Math.random() * 0.18,
+      z + (Math.random() - 0.5) * 0.35,
+      vx, vy, vz,
+      vx, vy, vz,
+      0.85 + sev * 0.75 + Math.random() * 0.5,
+      0.045 + Math.random() * 0.032,
+      0.24 + Math.random() * 0.28,
+      19.6,
+      y - 0.14,
+      true,
+      rgb
+    );
+  };
+
+  const emitBoostStreak = (ev, fallbackFwd, fallbackSpeed) => {
+    const sev = ev.severity ?? 0.5;
+    const fx = ev.dx !== undefined ? ev.dx : (fallbackFwd ? fallbackFwd.x : 0);
+    const fz = ev.dz !== undefined ? ev.dz : (fallbackFwd ? fallbackFwd.z : -1);
+    const rx = -fz;
+    const rz = fx;
+    const spd = ev.carSpeed !== undefined ? ev.carSpeed : fallbackSpeed;
+    // Twin exhaust / diffuser plumes so boost jets read clearly around the rear diffuser & wing
+    const portSide = (Math.random() < 0.5 ? -1 : 1) * (0.20 + Math.random() * 0.34);
+    const px = ev.x + rx * portSide + fx * (Math.random() * 0.24);
+    const py = ev.y + 0.04 + (Math.random() - 0.35) * 0.18;
+    const pz = ev.z + rz * portSide + fz * (Math.random() * 0.24);
+    // Inherit partial car speed so exhaust needles stream continuously behind the diffuser without floating apart
+    const inherit = spd * (0.50 + Math.random() * 0.20);
+    const jetBack = 16 + sev * 14 + Math.random() * 12;
+    const lat = (Math.random() - 0.5) * (2.8 + sev * 1.8);
+    const vx = fx * (inherit - jetBack) + rx * lat;
+    const vy = (Math.random() - 0.28) * 2.0 + 0.45;
+    const vz = fz * (inherit - jetBack) + rz * lat;
+    // Visual streak points sharply backward from head along exhaust vector
+    const sdx = -fx + rx * (lat * 0.038);
+    const sdy = vy * 0.035;
+    const sdz = -fz + rz * (lat * 0.038);
+    const streakL = 1.65 + sev * 1.15 + Math.min(1.1, spd * 0.014) + Math.random() * 0.75;
+    const hw = 0.075 + Math.random() * 0.055;
+    const life = 0.13 + Math.random() * 0.10;
+    allocSpark(px, py, pz, vx, vy, vz, sdx, sdy, sdz, streakL, hw, life, 1.8, ev.y - 0.22, false, ev.rgb);
+  };
+
+  const emitDriftSkidSpark = (ev, fallbackFwd, fallbackSpeed) => {
+    const sev = ev.severity ?? 0.45;
+    const fx = ev.dx !== undefined ? ev.dx : (fallbackFwd ? fallbackFwd.x : 0);
+    const fz = ev.dz !== undefined ? ev.dz : (fallbackFwd ? fallbackFwd.z : -1);
+    const rx = -fz;
+    const rz = fx;
+    const spd = ev.carSpeed !== undefined ? ev.carSpeed : fallbackSpeed;
+    const sx = ev.sx !== undefined ? ev.sx : (Math.random() < 0.5 ? -rx : rx);
+    const sz = ev.sz !== undefined ? ev.sz : (Math.random() < 0.5 ? -rz : rz);
+    const px = ev.x + (Math.random() - 0.5) * 0.28;
+    const py = ev.y + 0.04 + Math.random() * 0.10;
+    const pz = ev.z + (Math.random() - 0.5) * 0.28;
+    // Spray titanium sparks backward & outward from rear tire contact patch, bouncing off asphalt
+    const inherit = spd * (0.28 + Math.random() * 0.18);
+    const kickBack = 12 + sev * 11 + Math.random() * 8;
+    const outward = 2.8 + Math.random() * (5.2 + sev * 3.0);
+    const vx = fx * (inherit - kickBack) + sx * outward + rx * (Math.random() - 0.5) * 2.8;
+    const vy = 1.8 + Math.random() * (4.4 + sev * 3.2);
+    const vz = fz * (inherit - kickBack) + sz * outward + rz * (Math.random() - 0.5) * 2.8;
+    const sdx = -fx * 1.15 + sx * 0.34;
+    const sdy = vy * 0.08;
+    const sdz = -fz * 1.15 + sz * 0.34;
+    const streakL = 0.95 + sev * 0.85 + Math.random() * 0.65;
+    const hw = 0.048 + Math.random() * 0.036;
+    const life = 0.18 + Math.random() * 0.16;
+    allocSpark(px, py, pz, vx, vy, vz, sdx, sdy, sdz, streakL, hw, life, 18.5, ev.y - 0.08, true, ev.rgb);
   };
 
   const emitSmoke = (x, y, z, sev) => {
@@ -2555,78 +2924,124 @@ export function createVisualFx(scene, tex) {
     smokeCol[idx * 3 + 2] = shade;
   };
 
-  const emitAirJet = (x, y, z, sev, rgb = null) => {
-    const idx = sparkCursor;
-    sparkCursor = (sparkCursor + 1) % MAX_SPARKS;
-    sparkPos[idx * 3] = x + (Math.random() - 0.5) * 0.26;
-    sparkPos[idx * 3 + 1] = y - Math.random() * 0.12;
-    sparkPos[idx * 3 + 2] = z + (Math.random() - 0.5) * 0.26;
-    const spread = 1.8 + sev * 2.5;
-    sparkVel[idx * 3] = (Math.random() - 0.5) * spread;
-    sparkVel[idx * 3 + 1] = -(11 + Math.random() * (8 + sev * 6));
-    sparkVel[idx * 3 + 2] = (Math.random() - 0.5) * spread;
-    sparkMax[idx] = 0.18 + Math.random() * 0.18;
-    sparkLife[idx] = sparkMax[idx];
+  const emitAirJet = (x, y, z, sev, rgb = null, fallbackFwd = null, fallbackSpeed = 0) => {
+    const fx = fallbackFwd ? fallbackFwd.x : 0;
+    const fz = fallbackFwd ? fallbackFwd.z : -1;
+    const inherit = fallbackSpeed * 0.72;
+    const spread = 1.8 + sev * 2.2;
+    const vx = fx * inherit + (Math.random() - 0.5) * spread;
+    const vy = -(16 + Math.random() * (10 + sev * 8));
+    const vz = fz * inherit + (Math.random() - 0.5) * spread;
     const br = rgb ? rgb[0] : 0.9;
     const bg = rgb ? rgb[1] : 1.35;
     const bb = rgb ? rgb[2] : 1.75;
-    sparkBaseCol[idx * 3] = br;
-    sparkBaseCol[idx * 3 + 1] = bg;
-    sparkBaseCol[idx * 3 + 2] = bb;
-    sparkCol[idx * 3] = br;
-    sparkCol[idx * 3 + 1] = bg;
-    sparkCol[idx * 3 + 2] = bb;
+    allocSpark(
+      x + (Math.random() - 0.5) * 0.28,
+      y - Math.random() * 0.1,
+      z + (Math.random() - 0.5) * 0.28,
+      vx, vy, vz,
+      0, -1, 0,
+      1.25 + sev * 0.8 + Math.random() * 0.5,
+      0.065 + Math.random() * 0.042,
+      0.14 + Math.random() * 0.10,
+      2.5,
+      -9999,
+      false,
+      [br, bg, bb]
+    );
   };
 
   return {
     emitSpark,
     emitSmoke,
     clear: () => {
-      for (let i = 0; i < MAX_SPARKS; i++) { sparkLife[i] = 0; sparkPos[i * 3 + 1] = -9999; }
+      for (let i = 0; i < MAX_SPARKS; i++) {
+        sparkLife[i] = 0;
+        writeSparkQuad(i, 0, -9999, 0, 0, -9999, 0, 0, 0, 0, 0, 0);
+      }
       for (let i = 0; i < MAX_SMOKE; i++) { smokeLife[i] = 0; smokePos[i * 3 + 1] = -9999; }
       for (let i = 0; i < MAX_STREAKS * 2; i++) streakPos[i * 3 + 1] = -9999;
-      sparkPosAttr.needsUpdate = true;
+      sparkHeadAttr.needsUpdate = true;
+      sparkTailAttr.needsUpdate = true;
+      sparkWidthAttr.needsUpdate = true;
+      sparkColorAttr.needsUpdate = true;
       smokePosAttr.needsUpdate = true;
       streakPosAttr.needsUpdate = true;
     },
     update: (pendingImpacts, dt, carPos, carFwd, carSpeedMs = 0) => {
+      let sparksDirty = false;
       while (pendingImpacts.length > 0) {
         const ev = pendingImpacts.pop();
         if (ev.kind === 'spark') {
-          const n = Math.max(2, Math.round(6 + ev.severity * 14));
+          sparksDirty = true;
+          const n = Math.max(3, Math.round(7 + ev.severity * 14));
           for (let k = 0; k < n; k++) emitSpark(ev.x, ev.y, ev.z, ev.severity, ev.rgb);
         } else if (ev.kind === 'driftSpark') {
-          const n = Math.max(2, Math.round(3 + ev.severity * 6));
-          for (let k = 0; k < n; k++) emitSpark(ev.x, ev.y, ev.z, ev.severity, ev.rgb);
+          sparksDirty = true;
+          if (ev.mode === 'boost') {
+            const n = Math.max(5, Math.round(6 + (ev.severity ?? 0.4) * 7));
+            for (let k = 0; k < n; k++) emitBoostStreak(ev, carFwd, carSpeedMs);
+          } else {
+            const n = Math.max(4, Math.round(5 + (ev.severity ?? 0.4) * 7));
+            for (let k = 0; k < n; k++) emitDriftSkidSpark(ev, carFwd, carSpeedMs);
+          }
         } else if (ev.kind === 'airJet') {
+          sparksDirty = true;
           const n = Math.max(3, Math.round(4 + ev.severity * 5));
-          for (let k = 0; k < n; k++) emitAirJet(ev.x, ev.y, ev.z, ev.severity, ev.rgb);
+          for (let k = 0; k < n; k++) emitAirJet(ev.x, ev.y, ev.z, ev.severity, ev.rgb, carFwd, carSpeedMs);
         } else if (ev.kind === 'crash') {
-          for (let k = 0; k < 24; k++) emitSpark(ev.x, ev.y, ev.z, 1.0);
+          sparksDirty = true;
+          for (let k = 0; k < 28; k++) emitSpark(ev.x, ev.y, ev.z, 1.0);
           for (let k = 0; k < 10; k++) emitSmoke(ev.x, ev.y, ev.z, 1.0);
         } else {
           emitSmoke(ev.x, ev.y, ev.z, ev.severity);
         }
       }
 
-      let sparksDirty = false;
       for (let i = 0; i < MAX_SPARKS; i++) {
         if (sparkLife[i] <= 0) continue;
         sparksDirty = true;
         sparkLife[i] -= dt;
-        if (sparkLife[i] <= 0) { sparkPos[i * 3 + 1] = -9999; continue; }
-        sparkVel[i * 3 + 1] -= 19.6 * dt;
+        if (sparkLife[i] <= 0) {
+          writeSparkQuad(i, 0, -9999, 0, 0, -9999, 0, 0, 0, 0, 0, 0);
+          continue;
+        }
+        sparkVel[i * 3 + 1] -= sparkGrav[i] * dt;
         sparkPos[i * 3] += sparkVel[i * 3] * dt;
         sparkPos[i * 3 + 1] += sparkVel[i * 3 + 1] * dt;
         sparkPos[i * 3 + 2] += sparkVel[i * 3 + 2] * dt;
-        const fade = sparkLife[i] / Math.max(0.01, sparkMax[i]);
-        sparkCol[i * 3] = fade * sparkBaseCol[i * 3];
-        sparkCol[i * 3 + 1] = fade * sparkBaseCol[i * 3 + 1];
-        sparkCol[i * 3 + 2] = fade * sparkBaseCol[i * 3 + 2];
+        if (sparkBounce[i] && sparkPos[i * 3 + 1] < sparkFloorY[i]) {
+          sparkPos[i * 3 + 1] = sparkFloorY[i];
+          sparkVel[i * 3 + 1] = Math.abs(sparkVel[i * 3 + 1]) * 0.42;
+          sparkVel[i * 3] *= 0.82;
+          sparkVel[i * 3 + 2] *= 0.82;
+          sparkDir[i * 3] = sparkVel[i * 3];
+          sparkDir[i * 3 + 1] = sparkVel[i * 3 + 1];
+          sparkDir[i * 3 + 2] = sparkVel[i * 3 + 2];
+          const dL = Math.hypot(sparkDir[i * 3], sparkDir[i * 3 + 1], sparkDir[i * 3 + 2]) || 1;
+          sparkDir[i * 3] /= dL;
+          sparkDir[i * 3 + 1] /= dL;
+          sparkDir[i * 3 + 2] /= dL;
+        }
+        const fade = Math.max(0, sparkLife[i] / Math.max(0.01, sparkMax[i]));
+        const curLen = sparkLen[i] * (0.42 + 0.58 * fade);
+        const curW = sparkHalfW[i] * (0.45 + 0.55 * fade);
+        const hx = sparkPos[i * 3];
+        const hy = sparkPos[i * 3 + 1];
+        const hz = sparkPos[i * 3 + 2];
+        const tx = hx - sparkDir[i * 3] * curLen;
+        const ty = hy - sparkDir[i * 3 + 1] * curLen;
+        const tz = hz - sparkDir[i * 3 + 2] * curLen;
+        writeSparkQuad(
+          i, hx, hy, hz, tx, ty, tz, curW,
+          sparkBaseCol[i * 3], sparkBaseCol[i * 3 + 1], sparkBaseCol[i * 3 + 2], fade
+        );
       }
       if (sparksDirty) {
-        sparkPosAttr.needsUpdate = true;
-        sparkColAttr.needsUpdate = true;
+        sparkHeadAttr.needsUpdate = true;
+        sparkTailAttr.needsUpdate = true;
+        sparkWidthAttr.needsUpdate = true;
+        sparkColorAttr.needsUpdate = true;
       }
 
       let smokeDirty = false;
