@@ -18,9 +18,12 @@ function sanitizeUrl(raw) {
   }
 }
 
-const SUPABASE_URL = sanitizeUrl("https://tiaiqkbjygdgvxorsbqu.supabase.co");
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRpYWlxa2JqeWdkZ3Z4b3JzYnF1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU0NjA3ODQsImV4cCI6MjExMTAzNjc4NH0.IAwy1DiFayNbAX9KggsmOGHiC90MMq--qgNsbdjEUuc";
+const SUPABASE_URL = sanitizeUrl(import.meta.env?.VITE_SUPABASE_URL ?? "");
+const SUPABASE_ANON_KEY = typeof import.meta.env?.VITE_SUPABASE_ANON_KEY === "string"
+  ? import.meta.env.VITE_SUPABASE_ANON_KEY.trim()
+  : "";
 
+const DRIVER_SESSION_STORAGE_KEY = "apex_driver_session_v1";
 let client = null;
 let driverSessionToken = "";
 if (SUPABASE_URL && SUPABASE_ANON_KEY) {
@@ -28,10 +31,59 @@ if (SUPABASE_URL && SUPABASE_ANON_KEY) {
     auth: { persistSession: false, autoRefreshToken: false },
     realtime: { params: { eventsPerSecond: 4 } },
   });
+} else {
+  try {
+    driverSessionToken = localStorage.getItem(DRIVER_SESSION_STORAGE_KEY) || "";
+  } catch {
+    driverSessionToken = "";
+  }
+}
+
+function setDriverToken(token) {
+  driverSessionToken = typeof token === "string" ? token : "";
+  if (!client) {
+    try {
+      if (driverSessionToken) localStorage.setItem(DRIVER_SESSION_STORAGE_KEY, driverSessionToken);
+      else localStorage.removeItem(DRIVER_SESSION_STORAGE_KEY);
+    } catch {}
+  }
+}
+
+export function getOnlineBackendKind() {
+  return client ? "supabase" : "server";
 }
 
 export function isSupabaseConfigured() {
-  return Boolean(client);
+  return true;
+}
+
+async function apiJson(url, options = {}) {
+  try {
+    const headers = { ...(options.headers || {}) };
+    if (options.body !== undefined && !headers["Content-Type"]) {
+      headers["Content-Type"] = "application/json";
+    }
+    if (driverSessionToken && !headers.Authorization) {
+      headers.Authorization = `Bearer ${driverSessionToken}`;
+    }
+    const res = await fetch(url, { ...options, headers });
+    let payload = null;
+    try {
+      payload = await res.json();
+    } catch {
+      payload = null;
+    }
+    if (!res.ok) {
+      const msg = payload?.error?.message || payload?.message || `Server request failed (${res.status})`;
+      return { ok: false, status: res.status, payload, error: new Error(msg) };
+    }
+    if (payload?.error) {
+      return { ok: false, status: res.status, payload, error: new Error(payload.error.message || "Request error") };
+    }
+    return { ok: true, status: res.status, payload, error: null };
+  } catch (err) {
+    return { ok: false, status: 0, payload: null, error: err instanceof Error ? err : new Error("Network error") };
+  }
 }
 
 export function sanitizeText(raw, fallback = "Driver", maxLen = 32) {
@@ -66,6 +118,12 @@ function sanitizeWagerCoins(raw) {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+function finiteOrNull(raw) {
+  if (raw === null || raw === undefined) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? Number(n.toFixed(3)) : null;
+}
+
 function normalizeDriverEntry(d) {
   const entry = {
     driverId: sanitizeText(d?.driverId, "drv-" + Math.random().toString(36).slice(2, 8), 28),
@@ -80,6 +138,11 @@ function normalizeDriverEntry(d) {
     trackT: Number.isFinite(Number(d?.trackT)) ? Number(Number(d.trackT).toFixed(4)) : 0,
     bestLapMs: Number.isFinite(Number(d?.bestLapMs)) && Number(d.bestLapMs) > 0 ? Math.round(Number(d.bestLapMs)) : null,
     status: ["waiting", "racing", "finished", "dnf"].includes(d?.status) ? d.status : "waiting",
+    x: finiteOrNull(d?.x),
+    y: finiteOrNull(d?.y),
+    z: finiteOrNull(d?.z),
+    yaw: finiteOrNull(d?.yaw),
+    speed: finiteOrNull(d?.speed),
     health: d?.health && typeof d.health === "object"
       ? {
           leftWing: Math.max(0, Math.min(100, Math.round(Number(d.health.leftWing) ?? 100))),
@@ -247,8 +310,14 @@ begin
 end $$;`;
 
 export async function listApexMatches(limit = 20) {
-  if (!client) return { data: [], error: null, notConfigured: true };
   const safeLimit = Math.max(1, Math.min(50, Number(limit) || 20));
+  if (!client) {
+    const res = await apiJson(`/api/matches?limit=${safeLimit}`);
+    const list = Array.isArray(res.payload?.data)
+      ? res.payload.data.map(normalizeMatchRow).filter((m) => !m.is_private)
+      : [];
+    return { data: list, error: res.error, notConfigured: false };
+  }
   const { data, error } = await client
     .from("apex_matches")
     .select("*")
@@ -261,7 +330,27 @@ export async function listApexMatches(limit = 20) {
 }
 
 export async function createApexMatch({ hostName, circuitId, sessionMode, totalLaps, maxPlayers = null, wagerCoins = 0, isPrivate = false, driver, initialStatus = "lobby" }) {
-  if (!client) return { data: null, error: new Error("Supabase is not configured."), notConfigured: true };
+  if (!client) {
+    const res = await apiJson("/api/matches", {
+      method: "POST",
+      body: JSON.stringify({
+        hostName,
+        circuitId,
+        sessionMode,
+        totalLaps,
+        maxPlayers,
+        wagerCoins,
+        isPrivate,
+        driver,
+        initialStatus,
+      }),
+    });
+    return {
+      data: res.payload?.data ? normalizeMatchRow(res.payload.data) : null,
+      error: res.error,
+      notConfigured: false,
+    };
+  }
   const safeCircuit = ALLOWED_CIRCUITS.has(circuitId) ? circuitId : "monza";
   const safeMode = ALLOWED_MODES.has(sessionMode) ? sessionMode : "race";
   const safeLaps = Math.max(1, Math.min(50, Math.round(Number(totalLaps) || 5)));
@@ -313,9 +402,20 @@ export async function createApexMatch({ hostName, circuitId, sessionMode, totalL
 }
 
 export async function joinApexMatch(roomCode, driver, { availableCoins = null } = {}) {
-  if (!client) return { data: null, error: new Error("Supabase is not configured."), notConfigured: true, wagerCharged: 0 };
   const code = sanitizeRoomCode(roomCode);
   if (code.length < 4) return { data: null, error: new Error("Enter a valid room code."), notConfigured: false, wagerCharged: 0 };
+  if (!client) {
+    const res = await apiJson("/api/matches/join", {
+      method: "POST",
+      body: JSON.stringify({ roomCode: code, driver, availableCoins }),
+    });
+    return {
+      data: res.payload?.data ? normalizeMatchRow(res.payload.data) : null,
+      error: res.error,
+      notConfigured: false,
+      wagerCharged: Number(res.payload?.wagerCharged) || 0,
+    };
+  }
 
   const { data: match, error: findErr } = await client
     .from("apex_matches")
@@ -368,18 +468,37 @@ export async function joinApexMatch(roomCode, driver, { availableCoins = null } 
 }
 
 export async function leaveApexMatch(matchId, driverId) {
-  if (!client || !matchId || !driverId) return { data: null, error: null, notConfigured: !client };
+  if (!matchId || !driverId) return { data: null, error: null, notConfigured: false };
+  if (!client) {
+    const res = await apiJson(`/api/matches/${encodeURIComponent(matchId)}/leave`, {
+      method: "POST",
+      body: JSON.stringify({ driverId }),
+    });
+    return {
+      data: res.payload?.data ? normalizeMatchRow(res.payload.data) : null,
+      error: res.error,
+      notConfigured: false,
+    };
+  }
   const { data: existing, error: readErr } = await client
     .from("apex_matches")
-    .select("participants, status")
+    .select("participants, status, host_name")
     .eq("id", matchId)
     .maybeSingle();
   if (readErr || !existing) return { data: null, error: readErr, notConfigured: false };
   const current = Array.isArray(existing.participants) ? existing.participants : [];
   const nextParticipants = current.filter((p) => p?.driverId !== driverId);
+  let nextHostName = existing.host_name;
+  let nextStatus = existing.status;
+  if (nextParticipants.length > 0 && !nextParticipants.some((p) => p?.isHost)) {
+    nextParticipants[0] = { ...nextParticipants[0], isHost: true };
+    nextHostName = nextParticipants[0].driverName || nextHostName;
+  } else if (nextParticipants.length === 0 && existing.status === "lobby") {
+    nextStatus = "cancelled";
+  }
   const { data, error } = await client
     .from("apex_matches")
-    .update({ participants: nextParticipants })
+    .update({ participants: nextParticipants, host_name: nextHostName, status: nextStatus })
     .eq("id", matchId)
     .select()
     .single();
@@ -387,7 +506,18 @@ export async function leaveApexMatch(matchId, driverId) {
 }
 
 export async function launchApexMatch(matchId, driverPatch) {
-  if (!client || !matchId) return { data: null, error: null, notConfigured: !client };
+  if (!matchId) return { data: null, error: null, notConfigured: false };
+  if (!client) {
+    const res = await apiJson(`/api/matches/${encodeURIComponent(matchId)}/launch`, {
+      method: "POST",
+      body: JSON.stringify({ driverPatch }),
+    });
+    return {
+      data: res.payload?.data ? normalizeMatchRow(res.payload.data) : null,
+      error: res.error,
+      notConfigured: false,
+    };
+  }
   const { data: existing, error: readErr } = await client
     .from("apex_matches")
     .select("participants")
@@ -411,7 +541,18 @@ export async function launchApexMatch(matchId, driverPatch) {
 }
 
 export async function syncApexMatchDriver(matchId, driverPatch) {
-  if (!client || !matchId || !driverPatch) return { data: null, error: null, notConfigured: !client };
+  if (!matchId || !driverPatch) return { data: null, error: null, notConfigured: false };
+  if (!client) {
+    const res = await apiJson(`/api/matches/${encodeURIComponent(matchId)}/sync`, {
+      method: "POST",
+      body: JSON.stringify({ driverPatch }),
+    });
+    return {
+      data: res.payload?.data ? normalizeMatchRow(res.payload.data) : null,
+      error: res.error,
+      notConfigured: false,
+    };
+  }
   const { data: existing, error: readErr } = await client
     .from("apex_matches")
     .select("participants, status")
@@ -430,11 +571,22 @@ export async function syncApexMatchDriver(matchId, driverPatch) {
 }
 
 export async function recordApexMatchResult({ matchId, driverPatch, winnerName, bestLapMs, results }) {
-  if (!client) return { data: null, error: null, notConfigured: true };
   if (!matchId) return { data: null, error: null, notConfigured: false };
   const safeResults = Array.isArray(results) ? results : [];
   const safeWinner = sanitizeText(winnerName, "Driver", 40);
   const safeBest = Number.isFinite(Number(bestLapMs)) && Number(bestLapMs) > 0 ? Math.round(Number(bestLapMs)) : null;
+
+  if (!client) {
+    const res = await apiJson(`/api/matches/${encodeURIComponent(matchId)}/finish`, {
+      method: "POST",
+      body: JSON.stringify({ driverPatch, winnerName: safeWinner, bestLapMs: safeBest, results: safeResults }),
+    });
+    return {
+      data: res.payload?.data ? normalizeMatchRow(res.payload.data) : null,
+      error: res.error,
+      notConfigured: false,
+    };
+  }
 
   const { data: existing } = await client
     .from("apex_matches")
@@ -464,7 +616,51 @@ export async function recordApexMatchResult({ matchId, driverPatch, winnerName, 
 }
 
 export function subscribeToApexMatch(matchId, onChange) {
-  if (!client || !matchId) return () => {};
+  if (!matchId) return () => {};
+  if (!client) {
+    let closed = false;
+    let es = null;
+    let pollTimer = null;
+
+    const startPollingFallback = () => {
+      if (closed || pollTimer) return;
+      pollTimer = setInterval(async () => {
+        if (closed) return;
+        const res = await apiJson(`/api/matches/${encodeURIComponent(matchId)}`);
+        if (!closed && res.ok && res.payload?.data) {
+          onChange(normalizeMatchRow(res.payload.data));
+        }
+      }, 1500);
+    };
+
+    try {
+      es = new EventSource(`/api/matches/${encodeURIComponent(matchId)}/stream`);
+      es.onmessage = (ev) => {
+        if (closed || !ev?.data) return;
+        try {
+          const row = JSON.parse(ev.data);
+          if (row) onChange(normalizeMatchRow(row));
+        } catch {}
+      };
+      es.onerror = () => {
+        if (!closed) startPollingFallback();
+      };
+    } catch {
+      startPollingFallback();
+    }
+
+    return () => {
+      closed = true;
+      if (es) {
+        try { es.close(); } catch {}
+        es = null;
+      }
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    };
+  }
   const channel = client
     .channel(`apex-match-${matchId}`)
     .on(
@@ -787,11 +983,20 @@ function sanitizeUsername(raw) {
 }
 
 export async function getCurrentDriverSession() {
-  if (!client) return { user: null, profile: null, error: null, notConfigured: true };
   if (!driverSessionToken) return { user: null, profile: null, error: null, notConfigured: false };
+  if (!client) {
+    const res = await apiJson("/api/driver/me");
+    const driver = res.ok ? res.payload?.driver : null;
+    if (!driver) {
+      setDriverToken("");
+      return { user: null, profile: null, error: null, notConfigured: false };
+    }
+    const profile = normalizeDriverStatsPayload(driver);
+    return { user: { id: profile.id, username: profile.username }, profile, error: null, notConfigured: false };
+  }
   const { data, error } = await client.rpc("apex_driver_get_me", { p_token: driverSessionToken });
   if (error || !data) {
-    driverSessionToken = "";
+    setDriverToken("");
     return { user: null, profile: null, error: null, notConfigured: false };
   }
   const profile = normalizeDriverStatsPayload(data);
@@ -799,13 +1004,24 @@ export async function getCurrentDriverSession() {
 }
 
 export async function signInDriver({ username, password }) {
-  if (!client) return { user: null, profile: null, error: new Error("Supabase is not configured."), notConfigured: true };
   const cleanUser = sanitizeUsername(username);
   if (cleanUser.length < 2) {
     return { user: null, profile: null, error: new Error("Username must be at least 2 characters."), notConfigured: false };
   }
   if (typeof password !== "string" || password.length < 4) {
     return { user: null, profile: null, error: new Error("Password must be at least 4 characters."), notConfigured: false };
+  }
+  if (!client) {
+    const res = await apiJson("/api/driver/login", {
+      method: "POST",
+      body: JSON.stringify({ username: cleanUser, password }),
+    });
+    if (res.error || !res.payload?.session_token || !res.payload?.driver) {
+      return { user: null, profile: null, error: res.error || new Error("Invalid username or password."), notConfigured: false };
+    }
+    setDriverToken(res.payload.session_token);
+    const profile = normalizeDriverStatsPayload(res.payload.driver);
+    return { user: { id: profile.id, username: profile.username }, profile, error: null, notConfigured: false };
   }
   const { data, error } = await client.rpc("apex_driver_login", {
     p_username: cleanUser,
@@ -815,19 +1031,30 @@ export async function signInDriver({ username, password }) {
   if (!data?.session_token || !data?.driver) {
     return { user: null, profile: null, error: new Error("Invalid username or password."), notConfigured: false };
   }
-  driverSessionToken = data.session_token;
+  setDriverToken(data.session_token);
   const profile = normalizeDriverStatsPayload(data.driver);
   return { user: { id: profile.id, username: profile.username }, profile, error: null, notConfigured: false };
 }
 
 export async function signUpDriver({ username, password, carBuild }) {
-  if (!client) return { user: null, profile: null, error: new Error("Supabase is not configured."), notConfigured: true };
   const cleanUser = sanitizeUsername(username);
   if (cleanUser.length < 2) {
     return { user: null, profile: null, error: new Error("Username must be at least 2 characters."), notConfigured: false };
   }
   if (typeof password !== "string" || password.length < 4) {
     return { user: null, profile: null, error: new Error("Password must be at least 4 characters."), notConfigured: false };
+  }
+  if (!client) {
+    const res = await apiJson("/api/driver/register", {
+      method: "POST",
+      body: JSON.stringify({ username: cleanUser, password, carBuild: sanitizeCarBuild(carBuild) }),
+    });
+    if (res.error || !res.payload?.session_token || !res.payload?.driver) {
+      return { user: null, profile: null, error: res.error || new Error("Unable to register driver."), notConfigured: false };
+    }
+    setDriverToken(res.payload.session_token);
+    const profile = normalizeDriverStatsPayload(res.payload.driver);
+    return { user: { id: profile.id, username: profile.username }, profile, error: null, notConfigured: false };
   }
   const { data, error } = await client.rpc("apex_driver_register", {
     p_username: cleanUser,
@@ -838,37 +1065,60 @@ export async function signUpDriver({ username, password, carBuild }) {
   if (!data?.session_token || !data?.driver) {
     return { user: null, profile: null, error: new Error("Unable to register driver."), notConfigured: false };
   }
-  driverSessionToken = data.session_token;
+  setDriverToken(data.session_token);
   const profile = normalizeDriverStatsPayload(data.driver);
   return { user: { id: profile.id, username: profile.username }, profile, error: null, notConfigured: false };
 }
 
 export async function signOutDriver() {
   const token = driverSessionToken;
-  driverSessionToken = "";
-  if (!client || !token) return { error: null };
+  setDriverToken("");
+  if (!token) return { error: null };
+  if (!client) {
+    await apiJson("/api/driver/logout", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return { error: null };
+  }
   const { error } = await client.rpc("apex_driver_logout", { p_token: token });
   return { error };
 }
 
 export async function saveDriverProfileInDb({ driverName, carBuild, stats } = {}) {
-  if (!client || !driverSessionToken) return { profile: null, error: null, notConfigured: !client };
+  if (!driverSessionToken) return { profile: null, error: null, notConfigured: false };
   const normStats = stats ? normalizeDriverStatsPayload(stats) : null;
+  const statsBody = normStats
+    ? {
+        racesStarted: normStats.racesStarted,
+        racesWon: normStats.racesWon,
+        podiums: normStats.podiums,
+        dnfs: normStats.dnfs,
+        lapsCompleted: normStats.lapsCompleted,
+        bestLapMs: normStats.bestLapMs,
+        recentRaces: normStats.recentRaces,
+      }
+    : null;
+  if (!client) {
+    const res = await apiJson("/api/driver/profile", {
+      method: "POST",
+      body: JSON.stringify({
+        driverName: driverName ? sanitizeText(driverName, "Driver 1", 28) : null,
+        carBuild: carBuild ? sanitizeCarBuild(carBuild) : null,
+        stats: statsBody,
+      }),
+    });
+    return {
+      profile: res.payload?.driver ? normalizeDriverStatsPayload(res.payload.driver) : null,
+      error: res.error,
+      notConfigured: false,
+    };
+  }
   const { data, error } = await client.rpc("apex_driver_save_profile", {
     p_token: driverSessionToken,
     p_driver_name: driverName ? sanitizeText(driverName, "Driver 1", 28) : null,
     p_car_build: carBuild ? sanitizeCarBuild(carBuild) : null,
-    p_stats: normStats
-      ? {
-          racesStarted: normStats.racesStarted,
-          racesWon: normStats.racesWon,
-          podiums: normStats.podiums,
-          dnfs: normStats.dnfs,
-          lapsCompleted: normStats.lapsCompleted,
-          bestLapMs: normStats.bestLapMs,
-          recentRaces: normStats.recentRaces,
-        }
-      : null,
+    p_stats: statsBody,
   });
   return { profile: data ? normalizeDriverStatsPayload(data) : null, error, notConfigured: false };
 }
