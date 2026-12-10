@@ -18,10 +18,9 @@ function sanitizeUrl(raw) {
   }
 }
 
-const SUPABASE_URL = sanitizeUrl(import.meta.env?.VITE_SUPABASE_URL ?? "");
-const SUPABASE_ANON_KEY = typeof import.meta.env?.VITE_SUPABASE_ANON_KEY === "string"
-  ? import.meta.env.VITE_SUPABASE_ANON_KEY.trim()
-  : "";
+const SUPABASE_URL = sanitizeUrl("https://tiaiqkbjygdgvxorsbqu.supabase.co");
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRpYWlxa2JqeWdkZ3Z4b3JzYnF1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU0NjA3ODQsImV4cCI6MjExMTAzNjc4NH0.IAwy1DiFayNbAX9KggsmOGHiC90MMq--qgNsbdjEUuc";
+
 
 const DRIVER_SESSION_STORAGE_KEY = "apex_driver_session_v1";
 let client = null;
