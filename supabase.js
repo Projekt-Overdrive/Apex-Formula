@@ -49,15 +49,31 @@ function setDriverToken(token) {
   }
 }
 
+const isStaticPagesHost = typeof window !== "undefined" && /\.github\.io$/i.test(window.location?.hostname || "");
+let staticHostMissingApi = false;
+
 export function getOnlineBackendKind() {
-  return client ? "supabase" : "server";
+  if (client) return "supabase";
+  if (staticHostMissingApi || isStaticPagesHost) return "offline";
+  return "server";
 }
 
 export function isSupabaseConfigured() {
+  if (client) return true;
+  if (staticHostMissingApi || isStaticPagesHost) return false;
   return true;
 }
 
 async function apiJson(url, options = {}) {
+  if (staticHostMissingApi || (!client && isStaticPagesHost)) {
+    return {
+      ok: false,
+      status: 0,
+      payload: null,
+      staticMissingApi: true,
+      error: new Error("Online server not available on static hosting. Configure Supabase keys or run the Node server for online multiplayer.")
+    };
+  }
   try {
     const headers = { ...(options.headers || {}) };
     if (options.body !== undefined && !headers["Content-Type"]) {
@@ -74,6 +90,16 @@ async function apiJson(url, options = {}) {
       payload = null;
     }
     if (!res.ok) {
+      if (res.status === 404 && payload === null && String(url).startsWith("/api/")) {
+        staticHostMissingApi = true;
+        return {
+          ok: false,
+          status: 404,
+          payload: null,
+          staticMissingApi: true,
+          error: new Error("Online server not available on static hosting. Configure Supabase keys or run the Node server for online multiplayer.")
+        };
+      }
       const msg = payload?.error?.message || payload?.message || `Server request failed (${res.status})`;
       return { ok: false, status: res.status, payload, error: new Error(msg) };
     }
@@ -124,6 +150,27 @@ function finiteOrNull(raw) {
   return Number.isFinite(n) ? Number(n.toFixed(3)) : null;
 }
 
+function sanitizeTraitsList(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const clean = item.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 40);
+    if (clean && !out.includes(clean)) out.push(clean);
+    if (out.length >= 2) break;
+  }
+  return out;
+}
+
+function sanitizeAbilityCast(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const id = typeof raw.id === "string" ? raw.id.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 40) : "";
+  const seq = Math.max(0, Math.round(Number(raw.seq) || 0));
+  const untilMs = Math.max(0, Math.round(Number(raw.untilMs) || 0));
+  if (!id && seq <= 0) return null;
+  return { id, seq, untilMs };
+}
+
 function normalizeDriverEntry(d) {
   const entry = {
     driverId: sanitizeText(d?.driverId, "drv-" + Math.random().toString(36).slice(2, 8), 28),
@@ -143,6 +190,8 @@ function normalizeDriverEntry(d) {
     z: finiteOrNull(d?.z),
     yaw: finiteOrNull(d?.yaw),
     speed: finiteOrNull(d?.speed),
+    traits: sanitizeTraitsList(d?.traits),
+    abilityCast: sanitizeAbilityCast(d?.abilityCast),
     health: d?.health && typeof d.health === "object"
       ? {
           leftWing: Math.max(0, Math.min(100, Math.round(Number(d.health.leftWing) ?? 100))),
@@ -156,6 +205,7 @@ function normalizeDriverEntry(d) {
   if (d?.roomMaxPlayers !== undefined) entry.roomMaxPlayers = sanitizeMaxPlayers(d.roomMaxPlayers);
   if (d?.roomWagerCoins !== undefined) entry.roomWagerCoins = sanitizeWagerCoins(d.roomWagerCoins);
   if (d?.roomIsPrivate !== undefined) entry.roomIsPrivate = Boolean(d.roomIsPrivate);
+  if (d?.roomTraitsDisabled !== undefined) entry.roomTraitsDisabled = Boolean(d.roomTraitsDisabled);
   return entry;
 }
 
@@ -169,6 +219,7 @@ function upsertParticipant(list, entry) {
     if (norm.roomMaxPlayers === undefined && prev.roomMaxPlayers !== undefined) merged.roomMaxPlayers = prev.roomMaxPlayers;
     if (norm.roomWagerCoins === undefined && prev.roomWagerCoins !== undefined) merged.roomWagerCoins = prev.roomWagerCoins;
     if (norm.roomIsPrivate === undefined && prev.roomIsPrivate !== undefined) merged.roomIsPrivate = prev.roomIsPrivate;
+    if (norm.roomTraitsDisabled === undefined && prev.roomTraitsDisabled !== undefined) merged.roomTraitsDisabled = prev.roomTraitsDisabled;
     arr[idx] = merged;
   } else {
     arr.push(norm);
@@ -215,6 +266,19 @@ export function getMatchIsPrivate(match) {
   return false;
 }
 
+export function getMatchTraitsDisabled(match) {
+  if (match && typeof match.traits_disabled === "boolean") {
+    return match.traits_disabled;
+  }
+  const parts = Array.isArray(match?.participants) ? match.participants : [];
+  for (const p of parts) {
+    if (p && typeof p.roomTraitsDisabled === "boolean") {
+      return p.roomTraitsDisabled;
+    }
+  }
+  return false;
+}
+
 function normalizeMatchRow(row) {
   if (!row) return row;
   return {
@@ -222,6 +286,7 @@ function normalizeMatchRow(row) {
     max_players: getMatchMaxPlayers(row),
     wager_coins: getMatchWagerCoins(row),
     is_private: getMatchIsPrivate(row),
+    traits_disabled: getMatchTraitsDisabled(row),
   };
 }
 
@@ -235,6 +300,7 @@ export const APEX_MATCHES_SQL = `create table if not exists public.apex_matches 
   max_players integer check (max_players is null or max_players between 2 and 100),
   wager_coins integer not null default 0 check (wager_coins >= 0),
   is_private boolean not null default false,
+  traits_disabled boolean not null default false,
   status text not null default 'lobby' check (status in ('lobby', 'running', 'finished', 'cancelled')),
   started_at timestamptz,
   finished_at timestamptz,
@@ -252,6 +318,7 @@ alter table public.apex_matches add constraint apex_matches_circuit_id_check
 alter table public.apex_matches add column if not exists max_players integer check (max_players is null or max_players between 2 and 100);
 alter table public.apex_matches add column if not exists wager_coins integer not null default 0 check (wager_coins >= 0);
 alter table public.apex_matches add column if not exists is_private boolean not null default false;
+alter table public.apex_matches add column if not exists traits_disabled boolean not null default false;
 
 create index if not exists idx_apex_matches_status_created
   on public.apex_matches (status, created_at desc);
@@ -329,7 +396,7 @@ export async function listApexMatches(limit = 20) {
   return { data: publicMatches, error, notConfigured: false };
 }
 
-export async function createApexMatch({ hostName, circuitId, sessionMode, totalLaps, maxPlayers = null, wagerCoins = 0, isPrivate = false, driver, initialStatus = "lobby" }) {
+export async function createApexMatch({ hostName, circuitId, sessionMode, totalLaps, maxPlayers = null, wagerCoins = 0, isPrivate = false, traitsDisabled = false, driver, initialStatus = "lobby" }) {
   if (!client) {
     const res = await apiJson("/api/matches", {
       method: "POST",
@@ -341,6 +408,7 @@ export async function createApexMatch({ hostName, circuitId, sessionMode, totalL
         maxPlayers,
         wagerCoins,
         isPrivate,
+        traitsDisabled,
         driver,
         initialStatus,
       }),
@@ -357,10 +425,11 @@ export async function createApexMatch({ hostName, circuitId, sessionMode, totalL
   const safeMaxPlayers = sanitizeMaxPlayers(maxPlayers);
   const safeWager = sanitizeWagerCoins(wagerCoins);
   const safePrivate = Boolean(isPrivate);
+  const safeTraitsDisabled = Boolean(traitsDisabled);
   const safeStatus = ALLOWED_STATUSES.has(initialStatus) ? initialStatus : "lobby";
   const safeHost = sanitizeText(hostName, "Driver 1", 40);
   const participants = driver
-    ? [normalizeDriverEntry({ ...driver, isHost: true, roomMaxPlayers: safeMaxPlayers, roomWagerCoins: safeWager, roomIsPrivate: safePrivate })]
+    ? [normalizeDriverEntry({ ...driver, isHost: true, roomMaxPlayers: safeMaxPlayers, roomWagerCoins: safeWager, roomIsPrivate: safePrivate, roomTraitsDisabled: safeTraitsDisabled })]
     : [];
 
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -380,6 +449,7 @@ export async function createApexMatch({ hostName, circuitId, sessionMode, totalL
       max_players: safeMaxPlayers,
       wager_coins: safeWager,
       is_private: safePrivate,
+      traits_disabled: safeTraitsDisabled,
     };
     let { data, error } = await client
       .from("apex_matches")
@@ -540,6 +610,51 @@ export async function launchApexMatch(matchId, driverPatch) {
   return { data: normalizeMatchRow(data), error, notConfigured: false };
 }
 
+export async function updateApexMatchTraitsRule(matchId, driverId, traitsDisabled) {
+  if (!matchId) return { data: null, error: null, notConfigured: false };
+  const safeVal = Boolean(traitsDisabled);
+  if (!client) {
+    const res = await apiJson(`/api/matches/${encodeURIComponent(matchId)}/settings`, {
+      method: "POST",
+      body: JSON.stringify({ driverId, traitsDisabled: safeVal }),
+    });
+    return {
+      data: res.payload?.data ? normalizeMatchRow(res.payload.data) : null,
+      error: res.error,
+      notConfigured: false,
+    };
+  }
+  const { data: existing, error: readErr } = await client
+    .from("apex_matches")
+    .select("participants, status")
+    .eq("id", matchId)
+    .maybeSingle();
+  if (readErr || !existing) return { data: null, error: readErr, notConfigured: false };
+  if (existing.status !== "lobby") {
+    return { data: normalizeMatchRow(existing), error: new Error("Match settings can only be changed while in lobby."), notConfigured: false };
+  }
+  const nextParticipants = (Array.isArray(existing.participants) ? existing.participants : []).map((p) =>
+    p?.isHost ? { ...p, roomTraitsDisabled: safeVal } : p
+  );
+  let { data, error } = await client
+    .from("apex_matches")
+    .update({ traits_disabled: safeVal, participants: nextParticipants })
+    .eq("id", matchId)
+    .select()
+    .single();
+  if (error && (error.code === "42703" || error.code === "PGRST204" || /column|schema cache/i.test(error.message || ""))) {
+    const retry = await client
+      .from("apex_matches")
+      .update({ participants: nextParticipants })
+      .eq("id", matchId)
+      .select()
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
+  return { data: normalizeMatchRow(data), error, notConfigured: false };
+}
+
 export async function syncApexMatchDriver(matchId, driverPatch) {
   if (!matchId || !driverPatch) return { data: null, error: null, notConfigured: false };
   if (!client) {
@@ -618,19 +733,29 @@ export async function recordApexMatchResult({ matchId, driverPatch, winnerName, 
 export function subscribeToApexMatch(matchId, onChange) {
   if (!matchId) return () => {};
   if (!client) {
+    if (staticHostMissingApi || isStaticPagesHost) return () => {};
     let closed = false;
     let es = null;
     let pollTimer = null;
+    let lastSseAt = 0;
 
-    const startPollingFallback = () => {
-      if (closed || pollTimer) return;
-      pollTimer = setInterval(async () => {
+    const pollOnce = async () => {
+      if (closed || staticHostMissingApi) return;
+      const res = await apiJson(`/api/matches/${encodeURIComponent(matchId)}`);
+      if (!closed && res.ok && res.payload?.data) {
+        onChange(normalizeMatchRow(res.payload.data));
+      }
+    };
+
+    const ensurePollTimer = (immediate = false) => {
+      if (closed) return;
+      if (immediate) pollOnce();
+      if (pollTimer) return;
+      pollTimer = setInterval(() => {
         if (closed) return;
-        const res = await apiJson(`/api/matches/${encodeURIComponent(matchId)}`);
-        if (!closed && res.ok && res.payload?.data) {
-          onChange(normalizeMatchRow(res.payload.data));
-        }
-      }, 1500);
+        if (Date.now() - lastSseAt < 1400) return;
+        pollOnce();
+      }, 1600);
     };
 
     try {
@@ -639,14 +764,18 @@ export function subscribeToApexMatch(matchId, onChange) {
         if (closed || !ev?.data) return;
         try {
           const row = JSON.parse(ev.data);
-          if (row) onChange(normalizeMatchRow(row));
+          if (row) {
+            lastSseAt = Date.now();
+            onChange(normalizeMatchRow(row));
+          }
         } catch {}
       };
       es.onerror = () => {
-        if (!closed) startPollingFallback();
+        if (!closed) ensurePollTimer(true);
       };
+      ensurePollTimer(false);
     } catch {
-      startPollingFallback();
+      ensurePollTimer(true);
     }
 
     return () => {
