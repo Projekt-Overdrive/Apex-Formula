@@ -4,6 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 function makeCanvas(w, h) {
@@ -2582,11 +2583,258 @@ export function setupSceneLighting(scene, renderer, isSoft = false) {
   };
 }
 
+const ImpactInkShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uStrength: { value: 0 },
+    uInvert: { value: 0 },
+    uProgress: { value: 0 },
+    uCenter: { value: new THREE.Vector2(0.5, 0.5) },
+    uAspect: { value: 1.777 },
+    uSeed: { value: 1.0 },
+    uRayDensity: { value: 42.0 },
+    uResolution: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
+    uInkDark: { value: new THREE.Color(0x050608) },
+    uInkLight: { value: new THREE.Color(0xfafafa) },
+    uInkAccent: { value: new THREE.Color(0xffffff) },
+    uBoostMode: { value: 0.0 },
+    uVibrance: { value: 1.0 },
+    uSquiggle: { value: 0.0 },
+    uArtMode: { value: 0.0 },
+    uDriftDir: { value: 1.0 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uStrength;
+    uniform float uInvert;
+    uniform float uProgress;
+    uniform vec2 uCenter;
+    uniform float uAspect;
+    uniform float uSeed;
+    uniform float uRayDensity;
+    uniform vec2 uResolution;
+    uniform vec3 uInkDark;
+    uniform vec3 uInkLight;
+    uniform vec3 uInkAccent;
+    uniform float uBoostMode;
+    uniform float uVibrance;
+    uniform float uSquiggle;
+    uniform float uArtMode;
+    uniform float uDriftDir;
+    varying vec2 vUv;
+
+    float hash11(float p) {
+      p = fract(p * 0.1031);
+      p *= p + 33.33;
+      p *= p + p;
+      return fract(p);
+    }
+
+    float hash21(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    float noise2(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      float a = hash21(i);
+      float b = hash21(i + vec2(1.0, 0.0));
+      float c = hash21(i + vec2(0.0, 1.0));
+      float d = hash21(i + vec2(1.0, 1.0));
+      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }
+
+    float luma(vec3 c) {
+      return dot(c, vec3(0.2126, 0.7152, 0.0722));
+    }
+
+    void main() {
+      vec4 orig = texture2D(tDiffuse, vUv);
+      if (uStrength <= 0.001) {
+        gl_FragColor = orig;
+        return;
+      }
+
+      bool isFatal = uArtMode > 0.5 && uArtMode < 1.5;
+      bool isErsMode = uArtMode > 1.5 && uArtMode < 2.5;
+      bool isDriftMode = uArtMode > 2.5 && uArtMode < 3.5;
+      bool isClashMode = uArtMode > 3.5 && uArtMode < 4.5;
+      bool isLandMode = uArtMode > 4.5 && uArtMode < 5.5;
+      bool isDriftSlideMode = uArtMode > 5.5;
+
+      float squiggleAmt = isFatal ? max(0.0, uSquiggle) : 0.0;
+      float frameStep = floor(uProgress * 15.0 + hash11(uSeed * 1.7 + floor(uProgress * 22.0)) * 0.85);
+      vec2 centerJitter = vec2(
+        hash11(uSeed * 3.1 + frameStep * 1.3) - 0.5,
+        hash11(uSeed * 7.3 + frameStep * 2.1) - 0.5
+      ) * (0.045 * squiggleAmt * uStrength);
+
+      vec2 diff = vUv - (uCenter + centerJitter);
+      vec2 scaled = vec2(diff.x * uAspect, diff.y);
+      float dist = length(scaled);
+      vec2 dir = dist > 0.0001 ? scaled / dist : vec2(1.0, 0.0);
+      vec2 uvDir = vec2(dir.x / max(uAspect, 0.01), dir.y);
+      float angRaw = atan(scaled.y, scaled.x);
+
+      // Mode-specific distortion & shockwaves
+      vec2 sampleOffset = vec2(0.0);
+      float ringWave = 0.0;
+      if (isFatal) {
+        float nRing = noise2(vec2(angRaw * 4.5 + uSeed, frameStep * 0.75 + uProgress * 6.0));
+        float ringWobble = (
+          sin(angRaw * 7.0 + uSeed * 4.3 + frameStep * 1.9) * 0.055 +
+          sin(angRaw * 19.0 - uSeed * 2.7 - frameStep * 3.1) * 0.032 +
+          (nRing - 0.5) * 0.16
+        ) * squiggleAmt;
+        float ringRadius = mix(0.05, 1.38, pow(uProgress, 0.66)) + ringWobble;
+        float ringDist = dist - ringRadius;
+        ringWave = exp(-(ringDist * ringDist) / 0.0052);
+        float wA = noise2(vUv * vec2(18.0, 14.0) + vec2(frameStep * 1.7, uSeed * 2.9)) - 0.5;
+        float wB = noise2(vUv * vec2(34.0, 29.0) + vec2(uSeed * 4.1, frameStep * 2.3)) - 0.5;
+        sampleOffset = vec2(
+          sin(vUv.y * 42.0 + frameStep * 3.2 + uSeed * 5.0) * 0.007 + wA * 0.022,
+          cos(vUv.x * 38.0 - frameStep * 2.7 + uSeed * 3.7) * 0.007 + wB * 0.022
+        ) * squiggleAmt * uStrength - uvDir * (ringWave * 0.024 * uStrength);
+      } else if (isLandMode) {
+        float ellipseDist = length(vec2(scaled.x * 0.72, scaled.y * 1.65));
+        float ringRadius = mix(0.08, 1.35, pow(uProgress, 0.58));
+        float ringDist = ellipseDist - ringRadius;
+        ringWave = exp(-(ringDist * ringDist) / 0.0042);
+        float quakeY = sin(uProgress * 68.0) * (1.0 - uProgress) * 0.018 * uStrength;
+        sampleOffset = vec2(0.0, quakeY) - vec2(0.0, dir.y * ringWave * 0.028 * uStrength);
+      } else if (isClashMode) {
+        float slashD1 = abs(scaled.x * 0.707 + scaled.y * 0.707);
+        float slashD2 = abs(scaled.x * 0.707 - scaled.y * 0.707);
+        float slashBand = max(exp(-(slashD1 * slashD1) / 0.0032), exp(-(slashD2 * slashD2) / 0.0032));
+        float shearSign = step(0.0, scaled.x * 0.707 + scaled.y * 0.707) * 2.0 - 1.0;
+        sampleOffset = vec2(0.707, -0.707) * shearSign * (slashBand * 0.024 * (1.0 - uProgress * 0.7) * uStrength);
+        ringWave = slashBand * (1.0 - uProgress * 0.65);
+      } else if (!isErsMode && !isDriftMode && !isDriftSlideMode) {
+        // Mode 0: Heavy Barrier Crash (faceted glass shatter distortion)
+        float facetAng = floor((angRaw / 6.2831853 + 0.5) * 14.0);
+        float facetRnd = hash11(facetAng + uSeed * 9.3);
+        sampleOffset = uvDir * ((facetRnd - 0.5) * 0.018 * (1.0 - uProgress * 0.6) * uStrength);
+        float ringRadius = mix(0.06, 1.25, pow(uProgress, 0.64));
+        float ringDist = dist - ringRadius;
+        ringWave = exp(-(ringDist * ringDist) / 0.0030) * 0.75;
+      }
+
+      vec2 sampleUv = clamp(vUv + sampleOffset, vec2(0.001), vec2(0.999));
+      float caShift = (0.004 + ringWave * 0.009 + squiggleAmt * 0.004) * uStrength;
+      vec2 uvR = clamp(sampleUv + uvDir * caShift, vec2(0.001), vec2(0.999));
+      vec2 uvB = clamp(sampleUv - uvDir * caShift, vec2(0.001), vec2(0.999));
+
+      // Boost & Drift Slide Modes (keep center clear!)
+      if (uBoostMode > 0.5 || isErsMode || isDriftMode || isDriftSlideMode) {
+        vec3 baseCol = texture2D(tDiffuse, sampleUv).rgb;
+        float edgeMask = smoothstep(isDriftSlideMode ? 0.34 : 0.28, 0.96, dist);
+        vec3 blurCol;
+        if (isDriftSlideMode) {
+          // Lateral tire-slide directional motion smear biased along -uDriftDir
+          vec2 slideVec = vec2(-uDriftDir * 0.022 / max(uAspect, 0.5), 0.004) * edgeMask * uStrength;
+          vec2 tap1 = clamp(vUv + slideVec * 0.65, vec2(0.001), vec2(0.999));
+          vec2 tap2 = clamp(vUv + slideVec * 1.35, vec2(0.001), vec2(0.999));
+          blurCol = (baseCol + texture2D(tDiffuse, tap1).rgb + texture2D(tDiffuse, tap2).rgb) * 0.3333;
+        } else if (isDriftMode) {
+          // Swirling rotational vortex zoom-blur
+          vec2 tang = vec2(-dir.y / max(uAspect, 0.01), dir.x);
+          vec2 tap1 = clamp(vUv - (uvDir * 0.014 - tang * 0.016) * dist * uStrength, vec2(0.001), vec2(0.999));
+          vec2 tap2 = clamp(vUv - (uvDir * 0.028 - tang * 0.032) * dist * uStrength, vec2(0.001), vec2(0.999));
+          blurCol = (baseCol + texture2D(tDiffuse, tap1).rgb + texture2D(tDiffuse, tap2).rgb) * 0.3333;
+        } else {
+          // Supersonic radial Mach zoom-blur
+          vec2 tap1 = clamp(vUv - uvDir * (0.016 * dist * uStrength), vec2(0.001), vec2(0.999));
+          vec2 tap2 = clamp(vUv - uvDir * (0.034 * dist * uStrength), vec2(0.001), vec2(0.999));
+          blurCol = (baseCol + texture2D(tDiffuse, tap1).rgb + texture2D(tDiffuse, tap2).rgb) * 0.3333;
+        }
+        vec3 caCol = vec3(texture2D(tDiffuse, uvR).r, blurCol.g, texture2D(tDiffuse, uvB).b);
+        vec3 boostScene = mix(baseCol, caCol, clamp(uStrength * (0.26 + edgeMask * 0.74), 0.0, 1.0));
+        vec3 edgeTintMul = isDriftSlideMode ? vec3(1.04, 1.06, 1.12) : isDriftMode ? vec3(1.18, 0.92, 0.72) : vec3(1.16, 0.84, 0.84);
+        boostScene = mix(boostScene, boostScene * edgeTintMul, edgeMask * (isDriftSlideMode ? 0.32 : 0.50) * uStrength);
+        vec3 rimTint = mix(uInkLight, uInkAccent, edgeMask);
+        float overlayAlpha = clamp(edgeMask * (isDriftSlideMode ? 0.24 : 0.34) * uStrength, 0.0, 0.72);
+        gl_FragColor = vec4(mix(boostScene, rimTint, overlayAlpha), orig.a);
+        return;
+      }
+
+      // Non-boost ink modes (0 = Crash Halftone, 1 = Fatal Wipeout, 4 = Car Clash, 5 = Ground Slam)
+      float lumC = luma(texture2D(tDiffuse, sampleUv).rgb);
+      float lumR = luma(vec3(texture2D(tDiffuse, uvR).r, lumC, texture2D(tDiffuse, uvB).b));
+
+      vec2 px = uResolution * (1.6 + squiggleAmt * 0.45);
+      float lTL = luma(texture2D(tDiffuse, clamp(sampleUv + vec2(-px.x,  px.y), 0.001, 0.999)).rgb);
+      float lTC = luma(texture2D(tDiffuse, clamp(sampleUv + vec2(  0.0,  px.y), 0.001, 0.999)).rgb);
+      float lTR = luma(texture2D(tDiffuse, clamp(sampleUv + vec2( px.x,  px.y), 0.001, 0.999)).rgb);
+      float lML = luma(texture2D(tDiffuse, clamp(sampleUv + vec2(-px.x,   0.0), 0.001, 0.999)).rgb);
+      float lMR = luma(texture2D(tDiffuse, clamp(sampleUv + vec2( px.x,   0.0), 0.001, 0.999)).rgb);
+      float lBL = luma(texture2D(tDiffuse, clamp(sampleUv + vec2(-px.x, -px.y), 0.001, 0.999)).rgb);
+      float lBC = luma(texture2D(tDiffuse, clamp(sampleUv + vec2(  0.0, -px.y), 0.001, 0.999)).rgb);
+      float lBR = luma(texture2D(tDiffuse, clamp(sampleUv + vec2( px.x, -px.y), 0.001, 0.999)).rgb);
+
+      float gx = -lTL - 2.0 * lML - lBL + lTR + 2.0 * lMR + lBR;
+      float gy = -lTL - 2.0 * lTC - lTR + lBL + 2.0 * lBC + lBR;
+      float edge = clamp(sqrt(gx * gx + gy * gy) * 2.0, 0.0, 1.0);
+
+      float shaded = lumR - edge * 0.45;
+      float bw = smoothstep(0.24, 0.56, shaded);
+      bw = mix(bw, step(0.42, shaded), 0.60);
+      bw = clamp(bw - edge * 0.38, 0.0, 1.0);
+
+      // Mode 0: Authentic Manga Ben-Day Halftone Screentone in midtones
+      if (!isFatal && !isClashMode && !isLandMode) {
+        vec2 pixPos = vUv / max(uResolution, vec2(0.0005));
+        vec2 rotPos = vec2(pixPos.x * 0.707 - pixPos.y * 0.707, pixPos.x * 0.707 + pixPos.y * 0.707);
+        vec2 cell = fract(rotPos * 0.14) - 0.5;
+        float dotDist = length(cell);
+        float halftone = step(dotDist, (1.0 - shaded) * 0.54);
+        float midMask = smoothstep(0.14, 0.34, shaded) * (1.0 - smoothstep(0.56, 0.80, shaded));
+        bw = mix(bw, 1.0 - halftone, midMask * 0.75);
+      }
+
+      // Mode 1: Fatal Wipeout ink splatter & jagged fracture energy
+      float shockMask = 0.0;
+      if (isFatal) {
+        float inkSplat = smoothstep(0.72, 0.90, noise2(scaled * 13.0 + vec2(uSeed * 5.3, frameStep * 2.1))) * smoothstep(0.18, 0.76, dist);
+        shockMask = clamp(max(ringWave * 0.75, inkSplat * 0.72), 0.0, 0.88);
+      } else if (isLandMode) {
+        shockMask = clamp(ringWave * 0.68 * (1.0 - uProgress * 0.45), 0.0, 0.75);
+      } else if (isClashMode) {
+        shockMask = clamp(ringWave * 0.78, 0.0, 0.82);
+      }
+
+      float invertMask = clamp(uInvert, 0.0, 1.0);
+      bw = mix(bw, 1.0 - bw, invertMask);
+      bw = mix(bw, mix(1.0, 0.05, invertMask), shockMask);
+
+      vec3 inkRgb = mix(uInkDark, uInkLight, bw);
+      float accentMix = clamp((shockMask * 0.72 + edge * (isClashMode ? 0.45 : isLandMode ? 0.32 : 0.0)) * (1.0 - invertMask * 0.55), 0.0, 0.88);
+      inkRgb = mix(inkRgb, uInkAccent, accentMix);
+      float vibExtra = max(0.0, uVibrance - 1.0);
+      inkRgb += uInkLight * edge * (0.55 * vibExtra);
+      inkRgb = clamp(inkRgb * mix(1.0, uVibrance, 0.42), 0.0, 1.0);
+      vec3 finalRgb = mix(orig.rgb, inkRgb, clamp(uStrength, 0.0, 1.0));
+      gl_FragColor = vec4(finalRgb, orig.a);
+    }
+  `,
+};
+
 export function createPostPipeline(renderer, scene, camera, isSoft) {
   if (isSoft) {
     return {
+      isSoft: true,
       render: () => renderer.render(scene, camera),
       setSize: (w, h) => renderer.setSize(w, h),
+      setImpactState: () => {},
       dispose: () => {},
     };
   }
@@ -2596,19 +2844,50 @@ export function createPostPipeline(renderer, scene, camera, isSoft) {
   const renderPass = new RenderPass(scene, camera);
   const bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.16, 0.30, 1.45);
   const outputPass = new OutputPass();
+  const impactPass = new ShaderPass(ImpactInkShader);
+  impactPass.enabled = false;
+  impactPass.uniforms.uAspect.value = w / Math.max(1, h);
+  impactPass.uniforms.uResolution.value.set(1 / w, 1 / h);
+
   composer.addPass(renderPass);
   composer.addPass(bloomPass);
   composer.addPass(outputPass);
+  composer.addPass(impactPass);
 
   return {
+    isSoft: false,
     render: () => composer.render(),
     setSize: (nw, nh) => {
-      renderer.setSize(nw, nh);
-      composer.setSize(nw, nh);
-      bloomPass.resolution.set(nw, nh);
+      const sw = Math.max(1, nw);
+      const sh = Math.max(1, nh);
+      renderer.setSize(sw, sh);
+      composer.setSize(sw, sh);
+      bloomPass.resolution.set(sw, sh);
+      impactPass.uniforms.uAspect.value = sw / sh;
+      impactPass.uniforms.uResolution.value.set(1 / sw, 1 / sh);
+    },
+    setImpactState: ({ strength = 0, invert = 0, progress = 0, centerX = 0.5, centerY = 0.5, rayDensity = 42, seed = 1, darkHex = 0x050608, lightHex = 0xfafafa, accentHex = 0xffffff, boostMode = false, vibrance = 1.0, squiggle = 0.0, artMode = 0, driftDir = 1.0 } = {}) => {
+      const s = Math.max(0, Math.min(1, strength));
+      impactPass.enabled = s > 0.001;
+      if (!impactPass.enabled) return;
+      impactPass.uniforms.uStrength.value = s;
+      impactPass.uniforms.uInvert.value = Math.max(0, Math.min(1, invert));
+      impactPass.uniforms.uProgress.value = Math.max(0, Math.min(1, progress));
+      impactPass.uniforms.uCenter.value.set(centerX, centerY);
+      impactPass.uniforms.uRayDensity.value = rayDensity;
+      impactPass.uniforms.uSeed.value = seed;
+      impactPass.uniforms.uInkDark.value.setHex(darkHex);
+      impactPass.uniforms.uInkLight.value.setHex(lightHex);
+      impactPass.uniforms.uInkAccent.value.setHex(accentHex);
+      impactPass.uniforms.uBoostMode.value = boostMode ? 1.0 : 0.0;
+      impactPass.uniforms.uVibrance.value = vibrance;
+      impactPass.uniforms.uSquiggle.value = squiggle;
+      impactPass.uniforms.uArtMode.value = artMode;
+      impactPass.uniforms.uDriftDir.value = driftDir || 1.0;
     },
     dispose: () => {
       bloomPass.dispose();
+      impactPass.dispose();
       composer.dispose();
     },
   };
@@ -2618,7 +2897,7 @@ export function createPostPipeline(renderer, scene, camera, isSoft) {
 // POOLED MOTORSPORT PARTICLES (SPARKS, SMOKE, HIGH-SPEED WIND STREAKS)
 // ============================================================================
 export function createVisualFx(scene, tex) {
-  const MAX_SPARKS = 420;
+  const MAX_SPARKS = 560;
   const sparkGeo = new THREE.BufferGeometry();
   const quadVerts = MAX_SPARKS * 4;
   const sparkHeadAttrData = new Float32Array(quadVerts * 3);
@@ -2688,12 +2967,13 @@ export function createVisualFx(scene, tex) {
         vec2 perp2 = vec2(-dir2.y, dir2.x);
 
         vec3 pView = mix(mvTail.xyz, mvHead.xyz, aCorner.y);
-        if (segLen < aWidth * 2.4) {
-          float pad = (aWidth * 2.4 - segLen) * 0.5;
+        float minLen = aWidth * 3.8;
+        if (segLen < minLen) {
+          float pad = (minLen - segLen) * 0.5;
           pView.xy += dir2 * ((aCorner.y - 0.5) * 2.0 * pad);
         }
-        float tipTaper = mix(0.24, 1.0, smoothstep(0.0, 0.45, aCorner.y)) * (1.0 - smoothstep(0.86, 1.0, aCorner.y * 0.96));
-        pView.xy += perp2 * (aCorner.x * aWidth * max(0.18, tipTaper));
+        float tipTaper = mix(0.20, 1.0, smoothstep(0.0, 0.35, aCorner.y)) * (1.0 - smoothstep(0.84, 1.0, aCorner.y * 0.96));
+        pView.xy += perp2 * (aCorner.x * aWidth * max(0.16, tipTaper));
         gl_Position = projectionMatrix * vec4(pView, 1.0);
       }
     `,
@@ -2703,13 +2983,14 @@ export function createVisualFx(scene, tex) {
 
       void main() {
         float across = max(0.0, 1.0 - abs(vUv.x));
-        float coreWidth = pow(across, 1.45);
-        float along = pow(clamp(vUv.y, 0.0, 1.0), 0.48) * (1.0 - smoothstep(0.88, 1.0, vUv.y));
-        float hotCore = pow(across, 3.0) * smoothstep(0.35, 0.90, vUv.y) * (1.0 - smoothstep(0.90, 1.0, vUv.y));
-        float intensity = (coreWidth * along * 1.15 + hotCore * 0.75) * vColor.a;
+        float body = smoothstep(0.0, 0.62, across);
+        float core = pow(across, 2.2);
+        float along = pow(clamp(vUv.y, 0.0, 1.0), 0.36) * (1.0 - smoothstep(0.86, 1.0, vUv.y));
+        float hotCore = pow(across, 2.8) * smoothstep(0.28, 0.88, vUv.y) * (1.0 - smoothstep(0.90, 1.0, vUv.y));
+        float intensity = (mix(core, body, 0.55) * along * 1.45 + hotCore * 0.95) * vColor.a;
         if (intensity < 0.01) discard;
-        vec3 col = mix(vColor.rgb, vColor.rgb * 1.38 + vec3(0.58), clamp(hotCore * 1.1, 0.0, 0.85));
-        gl_FragColor = vec4(col * intensity, intensity);
+        vec3 col = mix(vColor.rgb * 1.18, vColor.rgb * 1.65 + vec3(0.78), clamp(hotCore * 1.25, 0.0, 0.92));
+        gl_FragColor = vec4(col * intensity, clamp(intensity, 0.0, 1.0));
       }
     `,
   });
@@ -2814,8 +3095,8 @@ export function createVisualFx(scene, tex) {
     sparkGrav[idx] = grav;
     sparkFloorY[idx] = floorY;
     sparkBounce[idx] = bounce ? 1 : 0;
-    const br = rgb ? rgb[0] : 1.35;
-    const bg = rgb ? rgb[1] : 0.78 + Math.random() * 0.22;
+    const br = rgb ? rgb[0] : 1.45;
+    const bg = rgb ? rgb[1] : 0.82 + Math.random() * 0.24;
     const bb = rgb ? rgb[2] : 0.24;
     sparkBaseCol[idx * 3] = br;
     sparkBaseCol[idx * 3 + 1] = bg;
@@ -2829,20 +3110,20 @@ export function createVisualFx(scene, tex) {
   };
 
   const emitSpark = (x, y, z, sev, rgb = null) => {
-    const spd = 7 + sev * 16 + Math.random() * 6;
+    const spd = 8 + sev * 18 + Math.random() * 7;
     const ang = Math.random() * Math.PI * 2;
     const vx = Math.cos(ang) * spd * (0.45 + Math.random() * 0.75);
-    const vy = 2.6 + Math.random() * (5.2 + sev * 6.5);
+    const vy = 3.0 + Math.random() * (5.8 + sev * 7.2);
     const vz = Math.sin(ang) * spd * (0.45 + Math.random() * 0.75);
     allocSpark(
-      x + (Math.random() - 0.5) * 0.35,
-      y + Math.random() * 0.18,
-      z + (Math.random() - 0.5) * 0.35,
+      x + (Math.random() - 0.5) * 0.42,
+      y + Math.random() * 0.22,
+      z + (Math.random() - 0.5) * 0.42,
       vx, vy, vz,
       vx, vy, vz,
-      0.85 + sev * 0.75 + Math.random() * 0.5,
-      0.045 + Math.random() * 0.032,
-      0.24 + Math.random() * 0.28,
+      1.35 + sev * 1.15 + Math.random() * 0.75,
+      0.082 + Math.random() * 0.048,
+      0.28 + Math.random() * 0.28,
       19.6,
       y - 0.14,
       true,
@@ -2852,59 +3133,134 @@ export function createVisualFx(scene, tex) {
 
   const emitBoostStreak = (ev, fallbackFwd, fallbackSpeed) => {
     const sev = ev.severity ?? 0.5;
+    const style = ev.carStyle || 'f1';
     const fx = ev.dx !== undefined ? ev.dx : (fallbackFwd ? fallbackFwd.x : 0);
     const fz = ev.dz !== undefined ? ev.dz : (fallbackFwd ? fallbackFwd.z : -1);
     const rx = -fz;
     const rz = fx;
     const spd = ev.carSpeed !== undefined ? ev.carSpeed : fallbackSpeed;
-    // Twin exhaust / diffuser plumes so boost jets read clearly around the rear diffuser & wing
-    const portSide = (Math.random() < 0.5 ? -1 : 1) * (0.20 + Math.random() * 0.34);
-    const px = ev.x + rx * portSide + fx * (Math.random() * 0.24);
-    const py = ev.y + 0.04 + (Math.random() - 0.35) * 0.18;
-    const pz = ev.z + rz * portSide + fz * (Math.random() * 0.24);
-    // Inherit partial car speed so exhaust needles stream continuously behind the diffuser without floating apart
-    const inherit = spd * (0.50 + Math.random() * 0.20);
-    const jetBack = 16 + sev * 14 + Math.random() * 12;
-    const lat = (Math.random() - 0.5) * (2.8 + sev * 1.8);
-    const vx = fx * (inherit - jetBack) + rx * lat;
-    const vy = (Math.random() - 0.28) * 2.0 + 0.45;
-    const vz = fz * (inherit - jetBack) + rz * lat;
-    // Visual streak points sharply backward from head along exhaust vector
-    const sdx = -fx + rx * (lat * 0.038);
+
+    // Exact per-car exhaust/thruster port anchors & visual scale
+    let sideX = 0;
+    let offY = 0.36;
+    let rearDist = 2.24;
+    let scale = 1.0;
+
+    if (ev.anchored) {
+      if (style === 'cyber') {
+        scale = 1.35;
+        if (Math.random() < 0.82) {
+          sideX = (Math.random() < 0.5 ? -1 : 1) * (0.72 + (Math.random() - 0.5) * 0.14);
+          offY = 0.44 + (Math.random() - 0.5) * 0.09;
+          rearDist = 2.48;
+        } else {
+          sideX = (Math.random() - 0.5) * 0.58;
+          offY = 0.41 + (Math.random() - 0.5) * 0.06;
+          rearDist = 2.45;
+        }
+      } else if (style === 'tesla') {
+        scale = 1.12;
+        sideX = (Math.random() < 0.5 ? -1 : 1) * (0.42 + (Math.random() - 0.5) * 0.07);
+        offY = 0.33 + (Math.random() - 0.5) * 0.07;
+        rearDist = 2.28;
+      } else {
+        scale = 1.0;
+        if (Math.random() < 0.72) {
+          // Single central F1 exhaust tailpipe
+          sideX = (Math.random() - 0.5) * 0.07;
+          offY = 0.42 + (Math.random() - 0.5) * 0.06;
+          rearDist = 2.24;
+        } else {
+          // Lower twin diffuser channels
+          sideX = (Math.random() < 0.5 ? -1 : 1) * (0.24 + (Math.random() - 0.5) * 0.08);
+          offY = 0.22 + (Math.random() - 0.5) * 0.05;
+          rearDist = 2.18;
+        }
+      }
+    } else {
+      sideX = (Math.random() < 0.5 ? -1 : 1) * (0.20 + Math.random() * 0.34);
+      offY = 0.04 + (Math.random() - 0.35) * 0.16;
+      rearDist = 0;
+    }
+
+    const px = ev.x - fx * rearDist + rx * sideX;
+    const py = ev.y + offY;
+    const pz = ev.z - fz * rearDist + rz * sideX;
+
+    // Two-layer plume: attached roaring flame jet at the nozzle + high-speed trailing embers
+    const isCore = Math.random() < 0.56;
+    const inherit = isCore
+      ? spd * 0.94 - (4 + Math.random() * 5)
+      : spd * (0.56 + Math.random() * 0.16) - (16 + sev * 13 + Math.random() * 11);
+    const lat = (Math.random() - 0.5) * (isCore ? (1.8 + sev * 1.2) : (3.6 + sev * 2.4)) * scale;
+    const vx = fx * inherit + rx * lat;
+    const vy = (Math.random() - (isCore ? 0.38 : 0.25)) * (isCore ? 1.6 : 2.4) + (isCore ? 0.15 : 0.55);
+    const vz = fz * inherit + rz * lat;
+    const sdx = -fx + rx * (lat * (isCore ? 0.032 : 0.045));
     const sdy = vy * 0.035;
-    const sdz = -fz + rz * (lat * 0.038);
-    const streakL = 1.65 + sev * 1.15 + Math.min(1.1, spd * 0.014) + Math.random() * 0.75;
-    const hw = 0.075 + Math.random() * 0.055;
-    const life = 0.13 + Math.random() * 0.10;
-    allocSpark(px, py, pz, vx, vy, vz, sdx, sdy, sdz, streakL, hw, life, 1.8, ev.y - 0.22, false, ev.rgb);
+    const sdz = -fz + rz * (lat * (isCore ? 0.032 : 0.045));
+    const streakL = (isCore
+      ? (2.1 + sev * 1.45 + Math.min(1.2, spd * 0.015) + Math.random() * 0.7)
+      : (2.4 + sev * 1.55 + Math.min(1.4, spd * 0.018) + Math.random() * 0.9)) * scale;
+    const hw = (isCore
+      ? (0.145 + Math.random() * 0.075)
+      : (0.095 + Math.random() * 0.055)) * scale;
+    const life = isCore ? (0.075 + Math.random() * 0.045) : (0.15 + Math.random() * 0.11);
+    const floorY = ev.anchored ? ev.y - 0.02 : ev.y - 0.22;
+    allocSpark(px, py, pz, vx, vy, vz, sdx, sdy, sdz, streakL, hw, life, isCore ? 0.5 : 1.6, floorY, false, ev.rgb);
   };
 
   const emitDriftSkidSpark = (ev, fallbackFwd, fallbackSpeed) => {
     const sev = ev.severity ?? 0.45;
+    const style = ev.carStyle || 'f1';
     const fx = ev.dx !== undefined ? ev.dx : (fallbackFwd ? fallbackFwd.x : 0);
     const fz = ev.dz !== undefined ? ev.dz : (fallbackFwd ? fallbackFwd.z : -1);
     const rx = -fz;
     const rz = fx;
     const spd = ev.carSpeed !== undefined ? ev.carSpeed : fallbackSpeed;
-    const sx = ev.sx !== undefined ? ev.sx : (Math.random() < 0.5 ? -rx : rx);
-    const sz = ev.sz !== undefined ? ev.sz : (Math.random() < 0.5 ? -rz : rz);
-    const px = ev.x + (Math.random() - 0.5) * 0.28;
-    const py = ev.y + 0.04 + Math.random() * 0.10;
-    const pz = ev.z + (Math.random() - 0.5) * 0.28;
-    // Spray titanium sparks backward & outward from rear tire contact patch, bouncing off asphalt
-    const inherit = spd * (0.28 + Math.random() * 0.18);
-    const kickBack = 12 + sev * 11 + Math.random() * 8;
-    const outward = 2.8 + Math.random() * (5.2 + sev * 3.0);
-    const vx = fx * (inherit - kickBack) + sx * outward + rx * (Math.random() - 0.5) * 2.8;
-    const vy = 1.8 + Math.random() * (4.4 + sev * 3.2);
-    const vz = fz * (inherit - kickBack) + sz * outward + rz * (Math.random() - 0.5) * 2.8;
-    const sdx = -fx * 1.15 + sx * 0.34;
+
+    let scale = 1.0;
+    let wheelX = 0.94;
+    let rearDist = 1.66;
+    if (style === 'cyber') {
+      scale = 1.28;
+      wheelX = 0.90;
+    } else if (style === 'tesla') {
+      scale = 1.12;
+      wheelX = 0.85;
+    }
+
+    // Bias ~74% to loaded outside rear tyre; on F1 also spark off the center titanium skid plank
+    let sideSign = ev.driftDir ? (Math.random() < 0.74 ? -Math.sign(ev.driftDir) : Math.sign(ev.driftDir)) : (Math.random() < 0.5 ? -1 : 1);
+    let sideOffset = sideSign * (wheelX + (Math.random() - 0.35) * 0.16);
+    let offY = 0.06 + Math.random() * 0.10;
+    if (ev.anchored && style === 'f1' && sev > 0.48 && Math.random() < 0.22) {
+      sideOffset = (Math.random() - 0.5) * 0.36;
+      rearDist = 1.44;
+      offY = 0.05 + Math.random() * 0.05;
+    }
+
+    const px = ev.anchored ? (ev.x - fx * rearDist + rx * sideOffset) : (ev.x + (Math.random() - 0.5) * 0.28);
+    const py = ev.anchored ? (ev.y + offY) : (ev.y + 0.04 + Math.random() * 0.10);
+    const pz = ev.anchored ? (ev.z - fz * rearDist + rz * sideOffset) : (ev.z + (Math.random() - 0.5) * 0.28);
+
+    const sx = ev.anchored ? (rx * sideSign) : (ev.sx !== undefined ? ev.sx : rx * sideSign);
+    const sz = ev.anchored ? (rz * sideSign) : (ev.sz !== undefined ? ev.sz : rz * sideSign);
+
+    const inherit = spd * (0.42 + Math.random() * 0.22);
+    const kickBack = 11 + sev * 10 + Math.random() * 8;
+    const outward = (4.2 + Math.random() * (6.4 + sev * 3.4)) * scale;
+    const vx = fx * (inherit - kickBack) + sx * outward + rx * (Math.random() - 0.5) * 3.2;
+    const vy = 2.4 + Math.random() * (5.2 + sev * 3.8);
+    const vz = fz * (inherit - kickBack) + sz * outward + rz * (Math.random() - 0.5) * 3.2;
+    const sdx = -fx * 1.1 + sx * 0.42;
     const sdy = vy * 0.08;
-    const sdz = -fz * 1.15 + sz * 0.34;
-    const streakL = 0.95 + sev * 0.85 + Math.random() * 0.65;
-    const hw = 0.048 + Math.random() * 0.036;
-    const life = 0.18 + Math.random() * 0.16;
-    allocSpark(px, py, pz, vx, vy, vz, sdx, sdy, sdz, streakL, hw, life, 18.5, ev.y - 0.08, true, ev.rgb);
+    const sdz = -fz * 1.1 + sz * 0.42;
+    const streakL = (1.45 + sev * 1.15 + Math.random() * 0.8) * scale;
+    const hw = (0.082 + Math.random() * 0.052) * scale;
+    const life = 0.20 + Math.random() * 0.18;
+    const floorY = ev.anchored ? ev.y - 0.02 : ev.y - 0.08;
+    allocSpark(px, py, pz, vx, vy, vz, sdx, sdy, sdz, streakL, hw, life, 18.5, floorY, true, ev.rgb);
   };
 
   const emitSmoke = (x, y, z, sev) => {
@@ -2927,23 +3283,23 @@ export function createVisualFx(scene, tex) {
   const emitAirJet = (x, y, z, sev, rgb = null, fallbackFwd = null, fallbackSpeed = 0) => {
     const fx = fallbackFwd ? fallbackFwd.x : 0;
     const fz = fallbackFwd ? fallbackFwd.z : -1;
-    const inherit = fallbackSpeed * 0.72;
-    const spread = 1.8 + sev * 2.2;
+    const inherit = fallbackSpeed * 0.84;
+    const spread = 2.2 + sev * 2.6;
     const vx = fx * inherit + (Math.random() - 0.5) * spread;
-    const vy = -(16 + Math.random() * (10 + sev * 8));
+    const vy = -(18 + Math.random() * (11 + sev * 9));
     const vz = fz * inherit + (Math.random() - 0.5) * spread;
-    const br = rgb ? rgb[0] : 0.9;
-    const bg = rgb ? rgb[1] : 1.35;
-    const bb = rgb ? rgb[2] : 1.75;
+    const br = rgb ? rgb[0] : 0.95;
+    const bg = rgb ? rgb[1] : 1.4;
+    const bb = rgb ? rgb[2] : 1.8;
     allocSpark(
-      x + (Math.random() - 0.5) * 0.28,
+      x + (Math.random() - 0.5) * 0.32,
       y - Math.random() * 0.1,
-      z + (Math.random() - 0.5) * 0.28,
+      z + (Math.random() - 0.5) * 0.32,
       vx, vy, vz,
       0, -1, 0,
-      1.25 + sev * 0.8 + Math.random() * 0.5,
-      0.065 + Math.random() * 0.042,
-      0.14 + Math.random() * 0.10,
+      1.85 + sev * 1.1 + Math.random() * 0.65,
+      0.095 + Math.random() * 0.055,
+      0.16 + Math.random() * 0.10,
       2.5,
       -9999,
       false,
@@ -2974,20 +3330,20 @@ export function createVisualFx(scene, tex) {
         const ev = pendingImpacts.pop();
         if (ev.kind === 'spark') {
           sparksDirty = true;
-          const n = Math.max(3, Math.round(7 + ev.severity * 14));
+          const n = Math.max(4, Math.round(8 + ev.severity * 14));
           for (let k = 0; k < n; k++) emitSpark(ev.x, ev.y, ev.z, ev.severity, ev.rgb);
         } else if (ev.kind === 'driftSpark') {
           sparksDirty = true;
           if (ev.mode === 'boost') {
-            const n = Math.max(5, Math.round(6 + (ev.severity ?? 0.4) * 7));
+            const n = Math.max(7, Math.round(9 + (ev.severity ?? 0.4) * 8));
             for (let k = 0; k < n; k++) emitBoostStreak(ev, carFwd, carSpeedMs);
           } else {
-            const n = Math.max(4, Math.round(5 + (ev.severity ?? 0.4) * 7));
+            const n = Math.max(5, Math.round(6 + (ev.severity ?? 0.4) * 7));
             for (let k = 0; k < n; k++) emitDriftSkidSpark(ev, carFwd, carSpeedMs);
           }
         } else if (ev.kind === 'airJet') {
           sparksDirty = true;
-          const n = Math.max(3, Math.round(4 + ev.severity * 5));
+          const n = Math.max(4, Math.round(5 + ev.severity * 6));
           for (let k = 0; k < n; k++) emitAirJet(ev.x, ev.y, ev.z, ev.severity, ev.rgb, carFwd, carSpeedMs);
         } else if (ev.kind === 'crash') {
           sparksDirty = true;
@@ -3257,3 +3613,4 @@ export function createAssistLineOverlay(scene) {
     },
   };
 }
+
