@@ -3,7 +3,140 @@ import { createClient } from "@supabase/supabase-js";
 const ALLOWED_CIRCUITS = new Set(["monza", "silverstone", "monaco", "spa", "suzuka", "interlagos"]);
 const ALLOWED_MODES = new Set(["race", "timetrial"]);
 const ALLOWED_STATUSES = new Set(["lobby", "running", "finished", "cancelled"]);
+const ALLOWED_COMPOUNDS = new Set(["supersoft", "soft", "medium", "hard", "inter", "wet"]);
+const ALLOWED_WEATHER_PRESETS = new Set(["auto", "clear", "sunset", "twilight", "overcast", "drizzle", "rain", "dynamic"]);
 const ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+export const WEATHER_PRESET_META = {
+  auto: { id: "auto", name: "Synced Weather", badge: "WORLD CLOCK", desc: "Deterministic live weather shared by all drivers on this circuit" },
+  clear: { id: "clear", name: "Clear Sun", condition: "clear", timeOfDay: "day", wetness: 0, rainIntensity: 0, ambientTempC: 29, dynamic: false, label: "Clear Sun · Dry" },
+  sunset: { id: "sunset", name: "Golden Sunset", condition: "sunset", timeOfDay: "sunset", wetness: 0, rainIntensity: 0, ambientTempC: 23, dynamic: false, label: "Golden Sunset · Dry" },
+  twilight: { id: "twilight", name: "Twilight Floodlights", condition: "twilight", timeOfDay: "twilight", wetness: 0.08, rainIntensity: 0, ambientTempC: 19, dynamic: false, label: "Twilight Lights · Cool" },
+  overcast: { id: "overcast", name: "Overcast Mist", condition: "overcast", timeOfDay: "overcast", wetness: 0.16, rainIntensity: 0, ambientTempC: 18, dynamic: false, label: "Overcast Mist · Damp" },
+  drizzle: { id: "drizzle", name: "Light Rain", condition: "drizzle", timeOfDay: "overcast", wetness: 0.50, rainIntensity: 0.46, ambientTempC: 16, dynamic: false, label: "Light Rain · Damp Track" },
+  rain: { id: "rain", name: "Heavy Storm", condition: "rain", timeOfDay: "storm", wetness: 0.92, rainIntensity: 0.96, ambientTempC: 14, dynamic: false, label: "Heavy Storm · Standing Water" },
+  dynamic: { id: "dynamic", name: "Dynamic Squall", condition: "overcast", timeOfDay: "overcast", wetness: 0.24, rainIntensity: 0.15, ambientTempC: 17, dynamic: true, label: "Dynamic Squall · Shifting" },
+};
+
+const CIRCUIT_WEATHER_TABLE = {
+  monza: [
+    ["clear", 48], ["sunset", 20], ["overcast", 14], ["drizzle", 10], ["rain", 8],
+  ],
+  silverstone: [
+    ["overcast", 32], ["drizzle", 30], ["clear", 18], ["rain", 14], ["dynamic", 6],
+  ],
+  monaco: [
+    ["clear", 42], ["sunset", 24], ["drizzle", 16], ["overcast", 10], ["rain", 8],
+  ],
+  spa: [
+    ["drizzle", 32], ["rain", 24], ["overcast", 24], ["dynamic", 12], ["clear", 8],
+  ],
+  suzuka: [
+    ["twilight", 34], ["clear", 24], ["drizzle", 18], ["rain", 16], ["overcast", 8],
+  ],
+  interlagos: [
+    ["rain", 26], ["dynamic", 20], ["sunset", 22], ["clear", 20], ["drizzle", 12],
+  ],
+};
+
+function hashWeatherInt(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function resolveSyncedCircuitWeather(circuitId = "monza", presetOverride = "auto", nowMs = Date.now()) {
+  const safeCircuit = ALLOWED_CIRCUITS.has(circuitId) ? circuitId : "monza";
+  const safePreset = ALLOWED_WEATHER_PRESETS.has(presetOverride) ? presetOverride : "auto";
+  const epochSlot = Math.floor(Math.max(0, Number(nowMs) || Date.now()) / (15 * 60 * 1000));
+  const seed = hashWeatherInt(`${safeCircuit}:${epochSlot}:${safePreset}`);
+  let pickedKey = safePreset;
+  if (pickedKey === "auto") {
+    const weights = CIRCUIT_WEATHER_TABLE[safeCircuit] || CIRCUIT_WEATHER_TABLE.monza;
+    const total = weights.reduce((acc, w) => acc + w[1], 0);
+    let roll = (seed % 1000) / 1000 * total;
+    pickedKey = weights[0][0];
+    for (const [cond, wt] of weights) {
+      roll -= wt;
+      if (roll <= 0) {
+        pickedKey = cond;
+        break;
+      }
+    }
+  }
+  const base = WEATHER_PRESET_META[pickedKey] || WEATHER_PRESET_META.clear;
+  return {
+    preset: safePreset,
+    condition: base.condition,
+    timeOfDay: base.timeOfDay,
+    wetness: base.wetness,
+    rainIntensity: base.rainIntensity,
+    ambientTempC: base.ambientTempC,
+    dynamic: Boolean(base.dynamic),
+    seed,
+    epochSlot,
+    label: base.label,
+  };
+}
+
+export function sanitizeWeatherPayload(raw, circuitId = "monza") {
+  if (!raw || typeof raw !== "object") return resolveSyncedCircuitWeather(circuitId, "auto");
+  const preset = ALLOWED_WEATHER_PRESETS.has(raw.preset) ? raw.preset : "auto";
+  const cond = ALLOWED_WEATHER_PRESETS.has(raw.condition) && raw.condition !== "auto" && raw.condition !== "dynamic"
+    ? raw.condition
+    : (WEATHER_PRESET_META[preset]?.condition || "clear");
+  const base = WEATHER_PRESET_META[cond] || WEATHER_PRESET_META.clear;
+  const wetRaw = Number(raw.wetness);
+  const rainRaw = Number(raw.rainIntensity);
+  const tempRaw = Number(raw.ambientTempC);
+  const seedRaw = Number(raw.seed);
+  const epochRaw = Number(raw.epochSlot);
+  const timeOfDay = ["day", "sunset", "twilight", "overcast", "storm"].includes(raw.timeOfDay)
+    ? raw.timeOfDay
+    : base.timeOfDay;
+  return {
+    preset,
+    condition: cond,
+    timeOfDay,
+    wetness: Number.isFinite(wetRaw) ? Math.max(0, Math.min(1, Number(wetRaw.toFixed(3)))) : base.wetness,
+    rainIntensity: Number.isFinite(rainRaw) ? Math.max(0, Math.min(1, Number(rainRaw.toFixed(3)))) : base.rainIntensity,
+    ambientTempC: Number.isFinite(tempRaw) ? Math.max(8, Math.min(42, Math.round(tempRaw))) : base.ambientTempC,
+    dynamic: typeof raw.dynamic === "boolean" ? raw.dynamic : preset === "dynamic",
+    seed: Number.isFinite(seedRaw) ? Math.abs(Math.round(seedRaw)) : resolveSyncedCircuitWeather(circuitId, preset).seed,
+    epochSlot: Number.isFinite(epochRaw) ? Math.max(0, Math.round(epochRaw)) : Math.floor(Date.now() / (15 * 60 * 1000)),
+    label: sanitizeText(raw.label, base.label, 48),
+  };
+}
+
+export function evalRaceWeatherState(baseWeather, raceElapsedS = 0, circuitId = "monza") {
+  const w = sanitizeWeatherPayload(baseWeather, circuitId);
+  if (!w.dynamic) return w;
+  const phaseOffset = ((w.seed % 100) / 100) * Math.PI * 2;
+  const t = Math.max(0, Number(raceElapsedS) || 0);
+  const wave = 0.5 - 0.5 * Math.cos(phaseOffset * 0.25 + (t / 70) * Math.PI);
+  const rainIntensity = Math.max(0, Math.min(1, (wave - 0.28) / 0.58));
+  const wetness = Math.max(0.08, Math.min(0.95, 0.14 + wave * 0.82));
+  const condition = rainIntensity >= 0.62 ? "rain" : rainIntensity >= 0.16 ? "drizzle" : "overcast";
+  const timeOfDay = rainIntensity >= 0.62 ? "storm" : "overcast";
+  const ambientTempC = Math.round(20 - wetness * 6);
+  const label = condition === "rain"
+    ? "Squall · Heavy Rain"
+    : condition === "drizzle"
+      ? "Squall · Light Shower"
+      : "Squall · Drying Track";
+  return {
+    ...w,
+    condition,
+    timeOfDay,
+    wetness: Number(wetness.toFixed(3)),
+    rainIntensity: Number(rainIntensity.toFixed(3)),
+    ambientTempC,
+    label,
+  };
+}
 
 function sanitizeUrl(raw) {
   if (typeof raw !== "string") return "";
@@ -18,9 +151,10 @@ function sanitizeUrl(raw) {
   }
 }
 
-const SUPABASE_URL = sanitizeUrl("https://tiaiqkbjygdgvxorsbqu.supabase.co");
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InRpYWlxa2JqeWdkZ3Z4b3JzYnF1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU0NjA3ODQsImV4cCI6MjExMTAzNjc4NH0.IAwy1DiFayNbAX9KggsmOGHiC90MMq--qgNsbdjEUuc";
-
+const SUPABASE_URL = sanitizeUrl(import.meta.env?.VITE_SUPABASE_URL ?? "");
+const SUPABASE_ANON_KEY = typeof import.meta.env?.VITE_SUPABASE_ANON_KEY === "string"
+  ? import.meta.env.VITE_SUPABASE_ANON_KEY.trim()
+  : "";
 
 const DRIVER_SESSION_STORAGE_KEY = "apex_driver_session_v1";
 let client = null;
@@ -64,7 +198,8 @@ export function isSupabaseConfigured() {
 }
 
 async function apiJson(url, options = {}) {
-  if (staticHostMissingApi || (!client && isStaticPagesHost)) {
+  const isApiRoute = String(url).startsWith("/api/");
+  if (staticHostMissingApi || (isStaticPagesHost && isApiRoute)) {
     return {
       ok: false,
       status: 0,
@@ -82,18 +217,21 @@ async function apiJson(url, options = {}) {
       headers.Authorization = `Bearer ${driverSessionToken}`;
     }
     const res = await fetch(url, { ...options, headers });
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
     let payload = null;
-    try {
-      payload = await res.json();
-    } catch {
-      payload = null;
+    if (ct.includes("application/json") || ct.includes("+json")) {
+      try {
+        payload = await res.json();
+      } catch {
+        payload = null;
+      }
     }
     if (!res.ok) {
-      if (res.status === 404 && payload === null && String(url).startsWith("/api/")) {
+      if (isApiRoute && (res.status === 404 || payload === null)) {
         staticHostMissingApi = true;
         return {
           ok: false,
-          status: 404,
+          status: res.status,
           payload: null,
           staticMissingApi: true,
           error: new Error("Online server not available on static hosting. Configure Supabase keys or run the Node server for online multiplayer.")
@@ -101,6 +239,16 @@ async function apiJson(url, options = {}) {
       }
       const msg = payload?.error?.message || payload?.message || `Server request failed (${res.status})`;
       return { ok: false, status: res.status, payload, error: new Error(msg) };
+    }
+    if (isApiRoute && payload === null) {
+      staticHostMissingApi = true;
+      return {
+        ok: false,
+        status: 404,
+        payload: null,
+        staticMissingApi: true,
+        error: new Error("Online server not available on static hosting.")
+      };
     }
     if (payload?.error) {
       return { ok: false, status: res.status, payload, error: new Error(payload.error.message || "Request error") };
@@ -171,12 +319,14 @@ function sanitizeAbilityCast(raw) {
 }
 
 function normalizeDriverEntry(d) {
+  const rawComp = typeof d?.compound === "string" ? d.compound.toLowerCase().trim() : "";
   const entry = {
     driverId: sanitizeText(d?.driverId, "drv-" + Math.random().toString(36).slice(2, 8), 28),
     driverName: sanitizeText(d?.driverName, "Driver 1", 32),
     driverCode: sanitizeText(d?.driverCode, "DRV", 6).toUpperCase(),
     teamColor: typeof d?.teamColor === "string" && /^#[0-9A-Fa-f]{6}$/.test(d.teamColor) ? d.teamColor : "#E10600",
     carLabel: sanitizeText(d?.carLabel, "F1 Chassis", 40),
+    compound: ALLOWED_COMPOUNDS.has(rawComp) ? rawComp : "medium",
     isHost: Boolean(d?.isHost),
     lap: Math.max(1, Math.round(Number(d?.lap) || 1)),
     position: Math.max(1, Math.round(Number(d?.position) || 1)),
@@ -205,6 +355,7 @@ function normalizeDriverEntry(d) {
   if (d?.roomWagerCoins !== undefined) entry.roomWagerCoins = sanitizeWagerCoins(d.roomWagerCoins);
   if (d?.roomIsPrivate !== undefined) entry.roomIsPrivate = Boolean(d.roomIsPrivate);
   if (d?.roomTraitsDisabled !== undefined) entry.roomTraitsDisabled = Boolean(d.roomTraitsDisabled);
+  if (d?.roomWeather && typeof d.roomWeather === "object") entry.roomWeather = sanitizeWeatherPayload(d.roomWeather);
   return entry;
 }
 
@@ -219,6 +370,7 @@ function upsertParticipant(list, entry) {
     if (norm.roomWagerCoins === undefined && prev.roomWagerCoins !== undefined) merged.roomWagerCoins = prev.roomWagerCoins;
     if (norm.roomIsPrivate === undefined && prev.roomIsPrivate !== undefined) merged.roomIsPrivate = prev.roomIsPrivate;
     if (norm.roomTraitsDisabled === undefined && prev.roomTraitsDisabled !== undefined) merged.roomTraitsDisabled = prev.roomTraitsDisabled;
+    if (norm.roomWeather === undefined && prev.roomWeather !== undefined) merged.roomWeather = prev.roomWeather;
     arr[idx] = merged;
   } else {
     arr.push(norm);
@@ -278,6 +430,20 @@ export function getMatchTraitsDisabled(match) {
   return false;
 }
 
+export function getMatchWeather(match) {
+  const cId = ALLOWED_CIRCUITS.has(match?.circuit_id) ? match.circuit_id : "monza";
+  if (match && match.weather && typeof match.weather === "object") {
+    return sanitizeWeatherPayload(match.weather, cId);
+  }
+  const parts = Array.isArray(match?.participants) ? match.participants : [];
+  for (const p of parts) {
+    if (p && p.roomWeather && typeof p.roomWeather === "object") {
+      return sanitizeWeatherPayload(p.roomWeather, cId);
+    }
+  }
+  return resolveSyncedCircuitWeather(cId, "auto");
+}
+
 function normalizeMatchRow(row) {
   if (!row) return row;
   return {
@@ -286,6 +452,7 @@ function normalizeMatchRow(row) {
     wager_coins: getMatchWagerCoins(row),
     is_private: getMatchIsPrivate(row),
     traits_disabled: getMatchTraitsDisabled(row),
+    weather: getMatchWeather(row),
   };
 }
 
@@ -300,6 +467,7 @@ export const APEX_MATCHES_SQL = `create table if not exists public.apex_matches 
   wager_coins integer not null default 0 check (wager_coins >= 0),
   is_private boolean not null default false,
   traits_disabled boolean not null default false,
+  weather jsonb not null default '{}'::jsonb,
   status text not null default 'lobby' check (status in ('lobby', 'running', 'finished', 'cancelled')),
   started_at timestamptz,
   finished_at timestamptz,
@@ -318,6 +486,7 @@ alter table public.apex_matches add column if not exists max_players integer che
 alter table public.apex_matches add column if not exists wager_coins integer not null default 0 check (wager_coins >= 0);
 alter table public.apex_matches add column if not exists is_private boolean not null default false;
 alter table public.apex_matches add column if not exists traits_disabled boolean not null default false;
+alter table public.apex_matches add column if not exists weather jsonb not null default '{}'::jsonb;
 
 create index if not exists idx_apex_matches_status_created
   on public.apex_matches (status, created_at desc);
@@ -395,19 +564,24 @@ export async function listApexMatches(limit = 20) {
   return { data: publicMatches, error, notConfigured: false };
 }
 
-export async function createApexMatch({ hostName, circuitId, sessionMode, totalLaps, maxPlayers = null, wagerCoins = 0, isPrivate = false, traitsDisabled = false, driver, initialStatus = "lobby" }) {
+export async function createApexMatch({ hostName, circuitId, sessionMode, totalLaps, maxPlayers = null, wagerCoins = 0, isPrivate = false, traitsDisabled = false, weather = null, weatherPreset = "auto", driver, initialStatus = "lobby" }) {
+  const safeCircuit = ALLOWED_CIRCUITS.has(circuitId) ? circuitId : "monza";
+  const resolvedWeather = weather && typeof weather === "object"
+    ? sanitizeWeatherPayload(weather, safeCircuit)
+    : resolveSyncedCircuitWeather(safeCircuit, weatherPreset || "auto");
   if (!client) {
     const res = await apiJson("/api/matches", {
       method: "POST",
       body: JSON.stringify({
         hostName,
-        circuitId,
+        circuitId: safeCircuit,
         sessionMode,
         totalLaps,
         maxPlayers,
         wagerCoins,
         isPrivate,
         traitsDisabled,
+        weather: resolvedWeather,
         driver,
         initialStatus,
       }),
@@ -418,7 +592,6 @@ export async function createApexMatch({ hostName, circuitId, sessionMode, totalL
       notConfigured: false,
     };
   }
-  const safeCircuit = ALLOWED_CIRCUITS.has(circuitId) ? circuitId : "monza";
   const safeMode = ALLOWED_MODES.has(sessionMode) ? sessionMode : "race";
   const safeLaps = Math.max(1, Math.min(50, Math.round(Number(totalLaps) || 5)));
   const safeMaxPlayers = sanitizeMaxPlayers(maxPlayers);
@@ -428,7 +601,7 @@ export async function createApexMatch({ hostName, circuitId, sessionMode, totalL
   const safeStatus = ALLOWED_STATUSES.has(initialStatus) ? initialStatus : "lobby";
   const safeHost = sanitizeText(hostName, "Driver 1", 40);
   const participants = driver
-    ? [normalizeDriverEntry({ ...driver, isHost: true, roomMaxPlayers: safeMaxPlayers, roomWagerCoins: safeWager, roomIsPrivate: safePrivate, roomTraitsDisabled: safeTraitsDisabled })]
+    ? [normalizeDriverEntry({ ...driver, isHost: true, roomMaxPlayers: safeMaxPlayers, roomWagerCoins: safeWager, roomIsPrivate: safePrivate, roomTraitsDisabled: safeTraitsDisabled, roomWeather: resolvedWeather })]
     : [];
 
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -449,6 +622,7 @@ export async function createApexMatch({ hostName, circuitId, sessionMode, totalL
       wager_coins: safeWager,
       is_private: safePrivate,
       traits_disabled: safeTraitsDisabled,
+      weather: resolvedWeather,
     };
     let { data, error } = await client
       .from("apex_matches")
@@ -609,13 +783,17 @@ export async function launchApexMatch(matchId, driverPatch) {
   return { data: normalizeMatchRow(data), error, notConfigured: false };
 }
 
-export async function updateApexMatchTraitsRule(matchId, driverId, traitsDisabled) {
+export async function updateApexMatchTraitsRule(matchId, driverId, traitsDisabled, weatherPreset = null) {
   if (!matchId) return { data: null, error: null, notConfigured: false };
-  const safeVal = Boolean(traitsDisabled);
+  const hasTraits = typeof traitsDisabled === "boolean";
+  const hasWeather = typeof weatherPreset === "string" && ALLOWED_WEATHER_PRESETS.has(weatherPreset);
   if (!client) {
+    const body = { driverId };
+    if (hasTraits) body.traitsDisabled = traitsDisabled;
+    if (hasWeather) body.weatherPreset = weatherPreset;
     const res = await apiJson(`/api/matches/${encodeURIComponent(matchId)}/settings`, {
       method: "POST",
-      body: JSON.stringify({ driverId, traitsDisabled: safeVal }),
+      body: JSON.stringify(body),
     });
     return {
       data: res.payload?.data ? normalizeMatchRow(res.payload.data) : null,
@@ -625,19 +803,29 @@ export async function updateApexMatchTraitsRule(matchId, driverId, traitsDisable
   }
   const { data: existing, error: readErr } = await client
     .from("apex_matches")
-    .select("participants, status")
+    .select("participants, status, circuit_id")
     .eq("id", matchId)
     .maybeSingle();
   if (readErr || !existing) return { data: null, error: readErr, notConfigured: false };
   if (existing.status !== "lobby") {
     return { data: normalizeMatchRow(existing), error: new Error("Match settings can only be changed while in lobby."), notConfigured: false };
   }
-  const nextParticipants = (Array.isArray(existing.participants) ? existing.participants : []).map((p) =>
-    p?.isHost ? { ...p, roomTraitsDisabled: safeVal } : p
-  );
+  const nextWeather = hasWeather
+    ? resolveSyncedCircuitWeather(existing.circuit_id || "monza", weatherPreset)
+    : null;
+  const nextParticipants = (Array.isArray(existing.participants) ? existing.participants : []).map((p) => {
+    if (!p?.isHost) return p;
+    const patched = { ...p };
+    if (hasTraits) patched.roomTraitsDisabled = traitsDisabled;
+    if (nextWeather) patched.roomWeather = nextWeather;
+    return patched;
+  });
+  const updateBody = { participants: nextParticipants };
+  if (hasTraits) updateBody.traits_disabled = traitsDisabled;
+  if (nextWeather) updateBody.weather = nextWeather;
   let { data, error } = await client
     .from("apex_matches")
-    .update({ traits_disabled: safeVal, participants: nextParticipants })
+    .update(updateBody)
     .eq("id", matchId)
     .select()
     .single();
@@ -1087,14 +1275,94 @@ function normalizeRecentRace(r) {
   };
 }
 
+export function sanitizeTraitState(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const unlockedRaw = Array.isArray(raw.unlocked) ? raw.unlocked : [];
+  const unlocked = [];
+  const unlockedSet = new Set();
+  for (const item of unlockedRaw) {
+    if (typeof item !== "string") continue;
+    const clean = item.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 48);
+    if (clean && !unlockedSet.has(clean)) {
+      unlockedSet.add(clean);
+      unlocked.push(clean);
+      if (unlocked.length >= 120) break;
+    }
+  }
+  const equippedRaw = Array.isArray(raw.equipped) ? raw.equipped : [];
+  const equipped = [null, null];
+  for (let i = 0; i < 2; i++) {
+    const item = equippedRaw[i];
+    if (typeof item !== "string") continue;
+    const clean = item.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 48);
+    if (clean && unlockedSet.has(clean) && !equipped.includes(clean)) {
+      equipped[i] = clean;
+    }
+  }
+  const freeRaw = Number(raw.freeRolls);
+  const freeRolls = Number.isFinite(freeRaw) ? Math.max(0, Math.min(9999, Math.round(freeRaw))) : 5;
+  const totalRaw = Number(raw.totalRolls);
+  const totalRolls = Number.isFinite(totalRaw) ? Math.max(0, Math.min(999999, Math.round(totalRaw))) : 0;
+  return {
+    freeRolls,
+    unlocked,
+    equipped,
+    totalRolls,
+    updatedAt: typeof raw.updatedAt === "string" && raw.updatedAt ? raw.updatedAt.slice(0, 40) : new Date().toISOString(),
+  };
+}
+
+export async function loadServerTraitState(driverId = "") {
+  if (client && !driverSessionToken && staticHostMissingApi) {
+    return { data: null, driverId: "", error: null };
+  }
+  const headers = {};
+  if (typeof driverId === "string" && driverId.trim()) {
+    headers["x-driver-id"] = driverId.trim().slice(0, 48);
+  }
+  const res = await apiJson("/api/traits", { method: "GET", headers });
+  if (!res.ok) return { data: null, driverId: "", error: res.error };
+  return {
+    data: res.payload?.data ? sanitizeTraitState(res.payload.data) : null,
+    driverId: typeof res.payload?.driverId === "string" ? res.payload.driverId : "",
+    error: null,
+  };
+}
+
+export async function saveServerTraitState(driverId = "", traitState = null, options = {}) {
+  const clean = sanitizeTraitState(traitState);
+  if (!clean) return { data: null, driverId: "", error: null };
+  const headers = {};
+  if (typeof driverId === "string" && driverId.trim()) {
+    headers["x-driver-id"] = driverId.trim().slice(0, 48);
+  }
+  const res = await apiJson("/api/traits", {
+    method: "POST",
+    headers,
+    keepalive: Boolean(options?.keepalive),
+    body: JSON.stringify({
+      driverId: typeof driverId === "string" ? driverId.trim().slice(0, 48) : "",
+      traitState: clean,
+    }),
+  });
+  if (!res.ok) return { data: null, driverId: "", error: res.error };
+  return {
+    data: res.payload?.data ? sanitizeTraitState(res.payload.data) : clean,
+    driverId: typeof res.payload?.driverId === "string" ? res.payload.driverId : "",
+    error: null,
+  };
+}
+
 export function normalizeDriverStatsPayload(raw) {
   const best = Number(raw?.bestLapMs ?? raw?.best_lap_ms);
   const recentRaw = Array.isArray(raw?.recentRaces ?? raw?.recent_races) ? (raw.recentRaces ?? raw.recent_races) : [];
+  const rawTraits = raw?.traitState ?? raw?.trait_state ?? raw?.car_build?.__traitState ?? raw?.carBuild?.__traitState ?? null;
   return {
     id: typeof raw?.id === "string" ? raw.id : null,
     username: sanitizeText(raw?.username, "", 28),
     driverName: sanitizeText(raw?.driverName ?? raw?.driver_name ?? raw?.username, "Driver 1", 28),
     carBuild: sanitizeCarBuild(raw?.carBuild ?? raw?.car_build),
+    traitState: sanitizeTraitState(rawTraits),
     racesStarted: Math.max(0, Math.round(Number(raw?.racesStarted ?? raw?.races_started) || 0)),
     racesWon: Math.max(0, Math.round(Number(raw?.racesWon ?? raw?.races_won) || 0)),
     podiums: Math.max(0, Math.round(Number(raw?.podiums) || 0)),
@@ -1164,7 +1432,7 @@ export async function signInDriver({ username, password }) {
   return { user: { id: profile.id, username: profile.username }, profile, error: null, notConfigured: false };
 }
 
-export async function signUpDriver({ username, password, carBuild }) {
+export async function signUpDriver({ username, password, carBuild, traitState }) {
   const cleanUser = sanitizeUsername(username);
   if (cleanUser.length < 2) {
     return { user: null, profile: null, error: new Error("Username must be at least 2 characters."), notConfigured: false };
@@ -1172,10 +1440,12 @@ export async function signUpDriver({ username, password, carBuild }) {
   if (typeof password !== "string" || password.length < 4) {
     return { user: null, profile: null, error: new Error("Password must be at least 4 characters."), notConfigured: false };
   }
+  const cleanBuild = sanitizeCarBuild(carBuild);
+  const cleanTraits = sanitizeTraitState(traitState);
   if (!client) {
     const res = await apiJson("/api/driver/register", {
       method: "POST",
-      body: JSON.stringify({ username: cleanUser, password, carBuild: sanitizeCarBuild(carBuild) }),
+      body: JSON.stringify({ username: cleanUser, password, carBuild: cleanBuild, traitState: cleanTraits }),
     });
     if (res.error || !res.payload?.session_token || !res.payload?.driver) {
       return { user: null, profile: null, error: res.error || new Error("Unable to register driver."), notConfigured: false };
@@ -1184,10 +1454,11 @@ export async function signUpDriver({ username, password, carBuild }) {
     const profile = normalizeDriverStatsPayload(res.payload.driver);
     return { user: { id: profile.id, username: profile.username }, profile, error: null, notConfigured: false };
   }
+  const rpcBuild = cleanTraits ? { ...cleanBuild, __traitState: cleanTraits } : cleanBuild;
   const { data, error } = await client.rpc("apex_driver_register", {
     p_username: cleanUser,
     p_password: password,
-    p_car_build: sanitizeCarBuild(carBuild),
+    p_car_build: rpcBuild,
   });
   if (error) return { user: null, profile: null, error, notConfigured: false };
   if (!data?.session_token || !data?.driver) {
@@ -1213,7 +1484,7 @@ export async function signOutDriver() {
   return { error };
 }
 
-export async function saveDriverProfileInDb({ driverName, carBuild, stats } = {}) {
+export async function saveDriverProfileInDb({ driverName, carBuild, stats, traitState } = {}) {
   if (!driverSessionToken) return { profile: null, error: null, notConfigured: false };
   const normStats = stats ? normalizeDriverStatsPayload(stats) : null;
   const statsBody = normStats
@@ -1227,12 +1498,15 @@ export async function saveDriverProfileInDb({ driverName, carBuild, stats } = {}
         recentRaces: normStats.recentRaces,
       }
     : null;
+  const cleanBuild = carBuild ? sanitizeCarBuild(carBuild) : null;
+  const cleanTraits = traitState ? sanitizeTraitState(traitState) : null;
   if (!client) {
     const res = await apiJson("/api/driver/profile", {
       method: "POST",
       body: JSON.stringify({
         driverName: driverName ? sanitizeText(driverName, "Driver 1", 28) : null,
-        carBuild: carBuild ? sanitizeCarBuild(carBuild) : null,
+        carBuild: cleanBuild,
+        traitState: cleanTraits,
         stats: statsBody,
       }),
     });
@@ -1242,10 +1516,11 @@ export async function saveDriverProfileInDb({ driverName, carBuild, stats } = {}
       notConfigured: false,
     };
   }
+  const rpcBuild = cleanTraits && cleanBuild ? { ...cleanBuild, __traitState: cleanTraits } : cleanBuild;
   const { data, error } = await client.rpc("apex_driver_save_profile", {
     p_token: driverSessionToken,
     p_driver_name: driverName ? sanitizeText(driverName, "Driver 1", 28) : null,
-    p_car_build: carBuild ? sanitizeCarBuild(carBuild) : null,
+    p_car_build: rpcBuild,
     p_stats: statsBody,
   });
   return { profile: data ? normalizeDriverStatsPayload(data) : null, error, notConfigured: false };
